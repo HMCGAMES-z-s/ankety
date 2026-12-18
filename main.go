@@ -486,7 +486,7 @@ let lastPolls = [];
           statusHtml +
           '<div class="err" id="err-' + p.id + '"></div>' +
           '<div class="total">Celkem hlasů: ' + total + '</div>' +
-          '<div class="muted" style="margin-top:.5rem;padding-top:.5rem;border-top:1px solid #333">Hlasující: ' + votersHtml + '</div>' +
+          '<div class="muted" style="margin-top:.5rem;padding-top:.5rem;border-top:1px solid #333">Hlasy: ' + votersHtml + '</div>' +
         '</div>';
       }).join('');
 
