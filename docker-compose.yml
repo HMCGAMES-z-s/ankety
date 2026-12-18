@@ -1,0 +1,9 @@
+services:
+  ankety:
+    build: .
+    container_name: ankety
+    ports:
+      - "9200:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

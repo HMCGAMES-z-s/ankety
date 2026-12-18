@@ -1,0 +1,17 @@
+# Uložená data anket (lokální JSON / dočasné soubory)
+data/
+*.tmp
+
+# Případné lokální buildy mimo Docker
+ankety
+ankety.exe
+
+# Editor / OS bordel
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Tajemství / lokální env, pokud je někdy přidáš
+.env
+.env.*

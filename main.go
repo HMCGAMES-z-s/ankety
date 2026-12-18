@@ -1,0 +1,517 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+type VoteEntry struct {
+	Username string    `json:"username"`
+	OptionID string    `json:"option_id"`
+	VotedAt  time.Time `json:"voted_at"`
+}
+
+type Poll struct {
+	ID        string      `json:"id"`
+	Question  string      `json:"question"`
+	Options   []Option    `json:"options"`
+	Voters    []VoteEntry `json:"voters"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+type Option struct {
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	Votes int    `json:"votes"`
+}
+
+type Store struct {
+	mu    sync.RWMutex
+	path  string
+	Polls []Poll `json:"polls"`
+}
+
+func newStore(path string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	s := &Store{path: path, Polls: []Poll{}}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if err := s.saveLocked(); err != nil {
+				return nil, err
+			}
+			return s, nil
+		}
+		return nil, err
+	}
+	if len(strings.TrimSpace(string(data))) > 0 {
+		if err := json.Unmarshal(data, s); err != nil {
+			return nil, err
+		}
+	}
+	if s.Polls == nil {
+		s.Polls = []Poll{}
+	}
+	return s, nil
+}
+
+func (s *Store) saveLocked() error {
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func randID(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func main() {
+	addr := envOr("ADDR", ":8080")
+	dataFile := envOr("DATA_FILE", "/data/polls.json")
+
+	store, err := newStore(dataFile)
+	if err != nil {
+		log.Fatalf("store init failed: %v", err)
+	}
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprint(w, indexHTML)
+	})
+
+	mux.HandleFunc("/api/polls", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			store.mu.RLock()
+			defer store.mu.RUnlock()
+			writeJSON(w, http.StatusOK, store.Polls)
+
+		case http.MethodPost:
+			var req struct {
+				Question string   `json:"question"`
+				Options  []string `json:"options"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
+				return
+			}
+			q := strings.TrimSpace(req.Question)
+			if q == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chybí otázka"})
+				return
+			}
+			var opts []Option
+			for _, o := range req.Options {
+				t := strings.TrimSpace(o)
+				if t != "" {
+					opts = append(opts, Option{ID: randID(4), Text: t})
+				}
+			}
+			if len(opts) < 2 || len(opts) > 10 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "počet odpovědí musí být 2 až 10"})
+				return
+			}
+
+			poll := Poll{
+				ID:        randID(6),
+				Question:  q,
+				Options:   opts,
+				CreatedAt: time.Now().UTC(),
+			}
+
+			store.mu.Lock()
+			store.Polls = append([]Poll{poll}, store.Polls...)
+			err := store.saveLocked()
+			store.mu.Unlock()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
+				return
+			}
+			writeJSON(w, http.StatusCreated, poll)
+
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/polls/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/api/polls/")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 0 || parts[0] == "" {
+			http.NotFound(w, r)
+			return
+		}
+		pollID := parts[0]
+
+		// DELETE /api/polls/{id}
+		if len(parts) == 1 && r.Method == http.MethodDelete {
+			store.mu.Lock()
+			idx := -1
+			for i, p := range store.Polls {
+				if p.ID == pollID {
+					idx = i
+					break
+				}
+			}
+			if idx == -1 {
+				store.mu.Unlock()
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "anketa nenalezena"})
+				return
+			}
+			store.Polls = append(store.Polls[:idx], store.Polls[idx+1:]...)
+			err := store.saveLocked()
+			store.mu.Unlock()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+			return
+		}
+
+		// POST /api/polls/{id}/vote
+		if len(parts) == 2 && parts[1] == "vote" && r.Method == http.MethodPost {
+			var req struct {
+				OptionID string `json:"option_id"`
+				Username string `json:"username"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
+				return
+			}
+			username := strings.TrimSpace(req.Username)
+			runeLen := utf8.RuneCountInString(username)
+			if req.OptionID == "" || runeLen < 3 || runeLen > 12 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username musí mít 3 až 12 znaků a vyber odpověď"})
+				return
+			}
+
+			normUser := strings.ToLower(username)
+
+			store.mu.Lock()
+			var updated *Poll
+			var foundPoll bool
+			var alreadyVoted bool
+			var foundOpt bool
+
+			for i := range store.Polls {
+				if store.Polls[i].ID == pollID {
+					foundPoll = true
+					for _, v := range store.Polls[i].Voters {
+						if strings.ToLower(v.Username) == normUser {
+							alreadyVoted = true
+							break
+						}
+					}
+					if alreadyVoted {
+						break
+					}
+					for j := range store.Polls[i].Options {
+						if store.Polls[i].Options[j].ID == req.OptionID {
+							foundOpt = true
+							store.Polls[i].Options[j].Votes++
+							store.Polls[i].Voters = append(store.Polls[i].Voters, VoteEntry{
+								Username: username,
+								OptionID: req.OptionID,
+								VotedAt:  time.Now().UTC(),
+							})
+							cp := store.Polls[i]
+							updated = &cp
+							break
+						}
+					}
+					break
+				}
+			}
+
+			if !foundPoll {
+				store.mu.Unlock()
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "anketa nenalezena"})
+				return
+			}
+			if alreadyVoted {
+				store.mu.Unlock()
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Hele kámo, už jsi hlasoval!"})
+				return
+			}
+			if !foundOpt || updated == nil {
+				store.mu.Unlock()
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "odpověď nenalezena"})
+				return
+			}
+
+			err := store.saveLocked()
+			store.mu.Unlock()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
+				return
+			}
+			writeJSON(w, http.StatusOK, updated)
+			return
+		}
+
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	})
+
+	log.Printf("listening on %s (data: %s)", addr, dataFile)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+const indexHTML = `<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Interní ankety HMC</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
+    .card { background: #1c1c1e; border: 1px solid #333; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    input, button { font: inherit; padding: .55rem .75rem; border-radius: 7px; border: 1px solid #444; background: #262629; color: #fff; }
+    button { cursor: pointer; background: #2563eb; border-color: #2563eb; }
+    button.danger { background: #991b1b; border-color: #991b1b; }
+    button.ghost { background: #2c2c30; border-color: #444; }
+    .row { display: flex; gap: .5rem; margin-bottom: .5rem; align-items: center; }
+    .row input { flex: 1; }
+    .opt { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin: .4rem 0; }
+    .opt button { flex: 1; text-align: left; background: #262629; border-color: #3f3f46; }
+    .opt button:hover { border-color: #60a5fa; }
+    .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+    .muted { color: #9ca3af; font-size: .9rem; }
+    .err { color: #f87171; font-weight: 700; text-align: center; margin: .45rem 0; }
+    .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
+  </style>
+</head>
+<body>
+  <h1>Interní ankety HMC</h1>
+
+  <form class="card" id="createForm">
+    <div class="row">
+      <input id="question" placeholder="Otázka ..." required>
+    </div>
+    <div id="optionsList">
+      <div class="row"><input placeholder="Odpověď 1" required></div>
+      <div class="row"><input placeholder="Odpověď 2" required></div>
+    </div>
+    <div class="row">
+      <button type="button" class="ghost" id="addOpt">+ Přidat další odpověď (max. 10)</button>
+      <button type="submit">Vytvořit anketu</button>
+    </div>
+    <div class="muted" id="msg"></div>
+  </form>
+
+  <div id="polls"></div>
+
+  <script>
+    const optionsList = document.getElementById('optionsList');
+    const addOpt = document.getElementById('addOpt');
+    const msg = document.getElementById('msg');
+    const USER_KEY = 'ankety_username';
+
+    function getSavedUsername() {
+      try {
+        return [...(localStorage.getItem(USER_KEY) || '').trim()].slice(0, 12).join('');
+      } catch {
+        return '';
+      }
+    }
+
+    function saveUsername(val) {
+      try {
+        const clean = [...val.trim()].slice(0, 12).join('');
+        if (clean) localStorage.setItem(USER_KEY, clean);
+        else localStorage.removeItem(USER_KEY);
+      } catch {}
+    }	
+
+    function updateAddBtn() {
+      addOpt.disabled = optionsList.children.length >= 10;
+    }
+
+    addOpt.onclick = () => {
+      if (optionsList.children.length >= 10) return;
+      const n = optionsList.children.length + 1;
+      const div = document.createElement('div');
+      div.className = 'row';
+      div.innerHTML = '<input placeholder="Odpověď ' + n + '"><button type="button" class="ghost">×</button>';
+      div.querySelector('button').onclick = () => { div.remove(); updateAddBtn(); };
+      optionsList.appendChild(div);
+      updateAddBtn();
+    };
+
+    document.getElementById('createForm').onsubmit = async (e) => {
+      e.preventDefault();
+      msg.textContent = '';
+      const question = document.getElementById('question').value.trim();
+      const options = [...optionsList.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+      const res = await fetch('/api/polls', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ question, options })
+      });
+      const data = await res.json();
+      if (!res.ok) { msg.textContent = data.error || 'Chyba'; return; }
+      e.target.reset();
+      optionsList.innerHTML = '<div class="row"><input placeholder="Odpověď 1" required></div><div class="row"><input placeholder="Odpověď 2" required></div>';
+      updateAddBtn();
+      loadPolls();
+    };
+
+  async function vote(pollId, optionId) {
+      const input = document.getElementById('user-' + pollId);
+      const errEl = document.getElementById('err-' + pollId);
+      const username = (input ? input.value : '').trim();
+      errEl.textContent = '';
+
+      if (!username || [...username].length > 12) {
+        errEl.textContent = 'Zadej username (3–12 znaků).';
+        return;
+      }
+      if (!username || [...username].length < 3) {
+        errEl.textContent = 'Zadej username (3–12 znaků).';
+        return;
+      }
+
+      saveUsername(username);
+
+      const res = await fetch('/api/polls/' + pollId + '/vote', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ option_id: optionId, username })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Hlas se nepodařilo uložit';
+        return;
+      }
+      loadPolls();
+    }
+
+    async function delPoll(pollId) {
+      await fetch('/api/polls/' + pollId, { method: 'DELETE' });
+      loadPolls();
+    }
+
+    function esc(s) {
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+let lastPolls = [];
+
+    function syncUserInputs(value, exceptId) {
+      document.querySelectorAll('input[id^="user-"]').forEach(inp => {
+        if (inp.id !== exceptId && inp.value !== value) {
+          inp.value = value;
+        }
+      });
+    }
+
+    function renderPolls(polls) {
+      const currentInput = document.activeElement && document.activeElement.id?.startsWith('user-')
+        ? document.activeElement
+        : null;
+      const activePollId = currentInput ? currentInput.id.replace('user-', '') : null;
+      const caretPos = currentInput ? currentInput.selectionStart : null;
+
+      const savedUser = getSavedUsername().toLowerCase();
+      const root = document.getElementById('polls');
+
+      root.innerHTML = polls.map(p => {
+        const total = p.options.reduce((a, b) => a + b.votes, 0);
+        const optMap = Object.fromEntries(p.options.map(o => [o.id, o.text]));
+        const voters = p.voters || [];
+        const myVote = savedUser
+          ? voters.find(v => (v.username || '').trim().toLowerCase() === savedUser)
+          : null;
+
+        const opts = p.options.map(o => {
+          const pct = total ? Math.round(o.votes * 100 / total) : 0;
+          const isMine = myVote && myVote.option_id === o.id;
+          const style = isMine ? 'style="border-color:#2563eb;background:#1e3a8a"' : '';
+          const disabled = myVote ? 'disabled' : '';
+          return '<div class="opt"><button ' + disabled + ' ' + style + ' onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' + esc(o.text) + '</button><span>' + o.votes + ' (' + pct + '%)</span></div>';
+        }).join('');
+
+        const votersHtml = voters.length
+          ? voters.map(v => esc(v.username) + ' (' + esc(optMap[v.option_id] || '') + ')').join(', ')
+          : 'zatím nikdo';
+
+        const statusHtml = myVote
+          ? '<div class="muted" style="text-align:center">Už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong>.</div>'
+          : '';
+
+        return '<div class="card">' +
+          '<div class="head"><strong>' + esc(p.question) + '</strong><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
+          opts +
+          statusHtml +
+          '<div class="err" id="err-' + p.id + '"></div>' +
+          '<div class="total">Celkem hlasů: ' + total + '</div>' +
+          '<div class="muted" style="margin-top:.5rem;padding-top:.5rem;border-top:1px solid #333">Hlasující: ' + votersHtml + '</div>' +
+        '</div>';
+      }).join('');
+
+      if (activePollId) {
+        const restored = document.getElementById('user-' + activePollId);
+        if (restored) {
+          restored.focus();
+          if (caretPos !== null) restored.setSelectionRange(caretPos, caretPos);
+        }
+      }
+    }
+
+    function onUserInput(inputEl) {
+      saveUsername(inputEl.value);
+      syncUserInputs(inputEl.value, inputEl.id);
+      renderPolls(lastPolls);
+    }
+
+    async function loadPolls() {
+      const res = await fetch('/api/polls');
+      lastPolls = await res.json();
+      renderPolls(lastPolls);
+    }
+
+    loadPolls();
+  </script>
+</body>
+</html>`

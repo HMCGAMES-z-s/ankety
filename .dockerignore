@@ -1,0 +1,6 @@
+data/
+*.tmp
+ankety
+ankety.exe
+.git/
+.gitignore
