@@ -320,27 +320,63 @@ const indexHTML = `<!doctype html>
     .err { color: #f87171; font-weight: 700; text-align: center; margin: .45rem 0; }
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
   </style>
+  <meta name="google" content="notranslate">
+  <meta name="format-detection" content="address=no">
+  <meta name="format-detection" content="date=no">
+  <meta name="format-detection" content="email=no">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="HMC GAMES: znovuzrozené legendární indie studio. Tvoříme hudbu a počítačové hry od roku 1989.">
+  <meta name="author" content="Fred Brooker">
+  <link rel="apple-touch-startup-image" href="https://hmcgames.com/img/logo.webp" type="image/webp">
+  <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-152.webp" type="image/webp" sizes="152x152">
+  <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-167.webp" type="image/webp" sizes="167x167">
+  <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-180.webp" type="image/webp" sizes="180x180">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-16.webp" type="image/webp" sizes="16x16">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-24.webp" type="image/webp" sizes="24x24">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-29.webp" type="image/webp" sizes="29x29">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-32.webp" type="image/webp" sizes="32x32">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-40.webp" type="image/webp" sizes="40x40">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-48.webp" type="image/webp" sizes="48x48">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-57.webp" type="image/webp" sizes="57x57">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-58.webp" type="image/webp" sizes="58x58">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-60.webp" type="image/webp" sizes="60x60">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-64.webp" type="image/webp" sizes="64x64">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-70.webp" type="image/webp" sizes="70x70">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-72.webp" type="image/webp" sizes="72x72">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-76.webp" type="image/webp" sizes="76x76">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-87.webp" type="image/webp" sizes="87x87">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-96.webp" type="image/webp" sizes="96x96">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-114.webp" type="image/webp" sizes="114x114">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-120.webp" type="image/webp" sizes="120x120">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-128.webp" type="image/webp" sizes="128x128">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-144.webp" type="image/webp" sizes="144x144">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-150.webp" type="image/webp" sizes="150x150">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-152.webp" type="image/webp" sizes="152x152">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-167.webp" type="image/webp" sizes="167x167">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-180.webp" type="image/webp" sizes="180x180">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-192.webp" type="image/webp" sizes="192x192">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-196.webp" type="image/webp" sizes="196x196">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-256.webp" type="image/webp" sizes="256x256">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-310.webp" type="image/webp" sizes="310x310">
+  <link rel="icon" href="https://hmcgames.com/img/favicon-320.webp" type="image/webp" sizes="320x320">
 </head>
 <body>
   <h1>Interní ankety HMC</h1>
-
   <form class="card" id="createForm">
     <div class="row">
-      <input id="question" placeholder="Otázka ..." required>
+      <input id="question" placeholder="Tvoje otázka ..." required>
     </div>
     <div id="optionsList">
       <div class="row"><input placeholder="Odpověď 1" required></div>
       <div class="row"><input placeholder="Odpověď 2" required></div>
     </div>
     <div class="row">
-      <button type="button" class="ghost" id="addOpt">+ Přidat další odpověď (max. 10)</button>
+      <button type="button" class="ghost" id="addOpt">+ další odpověď (10 max)</button>
       <button type="submit">Vytvořit anketu</button>
     </div>
     <div class="muted" id="msg"></div>
   </form>
-
   <div id="polls"></div>
-
   <script>
     const optionsList = document.getElementById('optionsList');
     const addOpt = document.getElementById('addOpt');
@@ -403,11 +439,11 @@ const indexHTML = `<!doctype html>
       errEl.textContent = '';
 
       if (!username || [...username].length > 12) {
-        errEl.textContent = 'Zadej username (3–12 znaků).';
+        errEl.textContent = 'zadej username (3–12 znaků)';
         return;
       }
       if (!username || [...username].length < 3) {
-        errEl.textContent = 'Zadej username (3–12 znaků).';
+        errEl.textContent = 'zadej username (3–12 znaků)';
         return;
       }
 
@@ -420,7 +456,7 @@ const indexHTML = `<!doctype html>
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = data.error || 'Hlas se nepodařilo uložit';
+        errEl.textContent = data.error || 'hlas se nepodařilo uložit';
         return;
       }
       loadPolls();
@@ -476,7 +512,7 @@ let lastPolls = [];
           : 'zatím nikdo';
 
         const statusHtml = myVote
-          ? '<div class="muted" style="text-align:center">Už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong>.</div>'
+          ? '<div class="muted" style="text-align:center">už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong></div>'
           : '';
 
         return '<div class="card">' +
@@ -485,8 +521,8 @@ let lastPolls = [];
           opts +
           statusHtml +
           '<div class="err" id="err-' + p.id + '"></div>' +
-          '<div class="total">Celkem hlasů: ' + total + '</div>' +
-          '<div class="muted" style="margin-top:.5rem;padding-top:.5rem;border-top:1px solid #333">Hlasy: ' + votersHtml + '</div>' +
+          '<div class="total">celkem hlasů: ' + total + '</div>' +
+          '<div class="muted" style="margin-top:.5rem;padding-top:1rem;border-top:2px solid #333">hlasy: ' + votersHtml + '</div>' +
         '</div>';
       }).join('');
 
