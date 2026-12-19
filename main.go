@@ -178,6 +178,7 @@ func main() {
 		case http.MethodGet:
 			store.mu.RLock()
 			defer store.mu.RUnlock()
+			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusOK, store.Polls)
 
 		case http.MethodPost:
@@ -389,12 +390,41 @@ const indexHTML = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Ankety HMC</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
-    .card { background: #1c1c1e; border: 1px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
+    .card { background: #1c1c1e; border: 2px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
     .card.create-card { background: #16202d; border-color: #2b4c7e; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .15); }
     .create-launcher { display: flex; justify-content: flex-start; margin-bottom: 1rem; }
-    .card.poll-card { opacity: 0; transform: translateY(25px); transition: opacity .45s ease, transform .45s ease; }
+    .card.poll-card { opacity: 0; transform: translateY(50px); transition: opacity .45s ease, transform .45s ease; }
     .card.poll-card.is-visible { opacity: 1; transform: translateY(0); }
+
+    .card.vote-flash { position: relative; }
+    .card.vote-flash::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      padding: 2px;
+      pointer-events: none;
+      background: linear-gradient(
+        115deg,
+        transparent 20%,
+        rgba(147, 197, 253, .95) 50%,
+        transparent 80%
+      ) border-box;
+      -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      background-size: 260% 260%;
+      animation: borderSweep 1s ease-out forwards;
+    }
+    @keyframes borderSweep {
+      0%   { background-position: 130% 0%; opacity: 1; }
+      85%  { opacity: 1; }
+      100% { background-position: -30% 100%; opacity: 0; }
+    }
+
     input, button { font: inherit; padding: .55rem .75rem; border-radius: 5px; border: 1px solid #444; background: #262629; color: #fff; }
     input.user-input { font-family: monospace; background: #172133; border-color: #3b82f6; }
     input.user-input:focus { outline: none; border-color: #93c5fd; box-shadow: 0 0 0 2px rgba(59, 130, 246, .25); }
@@ -430,9 +460,9 @@ const indexHTML = `<!doctype html>
       background: rgba(180, 110, 10, .26);
       border: 1px solid rgba(245, 158, 11, .55);
       border-radius: 999px;
-      padding: .18rem .58rem;
+      padding: .48rem .68rem;
     }
-    .poll-index-num { font-size: 1.25em;line-height: 1; }
+    .poll-index-num { font-size: 1.2em; line-height: 1; }
     .muted { color: #9ca3af; font-size: .9rem; }
     .mono {font-family: monospace;}
     .noselect {-webkit-user-select:none;-ms-user-select:none;user-select:none;}
@@ -455,10 +485,37 @@ const indexHTML = `<!doctype html>
     .q-link:hover { color: #bfdbfe; }
     .q-thumb { display: inline-block; vertical-align: baseline; max-height: 4rem; max-width: 6rem; margin: 0 .75rem 0 .5rem; border-radius: 4px; border: 1px solid #3f444e;object-fit: cover; background: #14161a; }
 
+    .reload-banner-btn {
+      position: fixed;
+      top: 1rem;
+      right: 1.25rem;
+      z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: .45rem;
+      padding: .55rem .9rem;
+      border-radius: 999px;
+      background: #991b1b;
+      border: 1px solid #f87171;
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 8px 24px rgba(127, 29, 29, .55);
+      opacity: 0;
+      transform: translateY(-14px);
+      pointer-events: none;
+      transition: opacity .25s ease, transform .25s ease, background-color .2s ease;
+    }
+    .reload-banner-btn.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .reload-banner-btn:hover { background: #b91c1c; }
+
     .scroll-top-btn {
       position: fixed;
-      right: 2rem;
-      bottom: 2rem;
+      right: 1.25rem;
+      bottom: 1.25rem;
       z-index: 50;
       width: 44px;
       height: 44px;
@@ -469,9 +526,7 @@ const indexHTML = `<!doctype html>
       justify-content: center;
       background: #1d293b;
       border: 1px solid #3b82f6;
-      color: #307df0;
-      font-weight: bold;
-      font-size: 2rem;
+      color: #e2e8f0;
       box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
       opacity: 0;
       transform: translateY(10px);
@@ -509,7 +564,8 @@ const indexHTML = `<!doctype html>
     button.ghost { background: #282b32; border-color: #3f444e; }
     @media (prefers-reduced-motion: reduce) {
       .card.poll-card { opacity: 1; transform: none; transition: none; }
-      .scroll-top-btn { transition: none; }
+      .card.vote-flash::after { animation: none; }
+      .scroll-top-btn, .reload-banner-btn { transition: none; }
     }
   </style>
   <meta name="google" content="notranslate">
@@ -527,6 +583,7 @@ const indexHTML = `<!doctype html>
   <link rel="icon" href="https://hmcgames.com/img/favicon-320.webp" type="image/webp" sizes="320x320">
 </head>
 <body>
+  <button type="button" class="reload-banner-btn noselect notap" id="reloadBannerBtn" aria-label="Obnovit ankety">↻ Nové změny</button>
   <h1 class="site-title">
     <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
     Ankety
@@ -551,7 +608,7 @@ const indexHTML = `<!doctype html>
     <div class="muted" id="msg"></div>
   </form>
   <div id="polls"></div>
-  <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="zpět" title="zpět">▲</button>
+  <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="Zpět nahoru" title="Zpět nahoru">↑</button>
   <footer class="site-footer">
     <a class="footer-link" href="https://github.com/HMCGAMES-z-s/ankety/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -572,6 +629,7 @@ const indexHTML = `<!doctype html>
     const questionInput = document.getElementById('question');
     const emojiBar = document.getElementById('emojiBar');
     const scrollTopBtn = document.getElementById('scrollTopBtn');
+    const reloadBannerBtn = document.getElementById('reloadBannerBtn');
 
     function setCreateFormOpen(open) {
       createForm.hidden = !open;
@@ -784,8 +842,21 @@ const indexHTML = `<!doctype html>
       optionsList.innerHTML = '<div class="row"><input placeholder="Odpověď 1" required></div><div class="row"><input placeholder="Odpověď 2" required></div>';
       updateAddBtn();
       setCreateFormOpen(false);
-      loadPolls();
+      await loadPolls();
     };
+
+    let pendingFlashPollId = null;
+
+    function triggerVoteFlash(pollId) {
+      const card = document.querySelector('.card.poll-card[data-poll-id="' + pollId + '"]');
+      if (!card) return;
+      card.classList.remove('vote-flash');
+      void card.offsetWidth;
+      card.classList.add('vote-flash');
+      window.setTimeout(() => {
+        card.classList.remove('vote-flash');
+      }, 950);
+    }
 
     async function vote(pollId, optionId) {
       const input = document.getElementById('user-' + pollId);
@@ -810,7 +881,8 @@ const indexHTML = `<!doctype html>
         errEl.textContent = data.error || 'hlas se nepodařilo uložit';
         return;
       }
-      loadPolls();
+      pendingFlashPollId = pollId;
+      await loadPolls();
     }
 
     async function delPoll(pollId) {
@@ -826,7 +898,7 @@ const indexHTML = `<!doctype html>
 
       const qs = actor ? '?user=' + encodeURIComponent(actor) : '';
       await fetch('/api/polls/' + pollId + qs, { method: 'DELETE' });
-      loadPolls();
+      await loadPolls();
     }
 
     function esc(s) {
@@ -834,8 +906,24 @@ const indexHTML = `<!doctype html>
     }
 
     let lastPolls = [];
+    let dataSignature = '';
+    let hasRemoteUpdate = false;
     let pollObserver = null;
     const revealedPollIds = new Set();
+
+    function computeSignature(polls) {
+      return JSON.stringify(polls.map(p => ({
+        id: p.id,
+        q: p.question,
+        opts: (p.options || []).map(o => [o.id, o.text, o.votes]),
+        voters: (p.voters || []).map(v => [v.username, v.option_id, v.voted_at])
+      })));
+    }
+
+    function setReloadBannerVisible(visible) {
+      hasRemoteUpdate = visible;
+      reloadBannerBtn.classList.toggle('is-visible', visible);
+    }
 
     function setupPollScrollReveal(root) {
       if (pollObserver) pollObserver.disconnect();
@@ -965,6 +1053,12 @@ const indexHTML = `<!doctype html>
 
       setupPollScrollReveal(root);
 
+      if (pendingFlashPollId) {
+        const flashId = pendingFlashPollId;
+        pendingFlashPollId = null;
+        requestAnimationFrame(() => triggerVoteFlash(flashId));
+      }
+
       if (activePollId) {
         const restored = document.getElementById('user-' + activePollId);
         if (restored) {
@@ -989,16 +1083,40 @@ const indexHTML = `<!doctype html>
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    reloadBannerBtn.addEventListener('click', async () => {
+      setReloadBannerVisible(false);
+      await loadPolls();
+    });
+
     window.addEventListener('scroll', updateScrollTopBtn, { passive: true });
     updateScrollTopBtn();
 
     async function loadPolls() {
-      const res = await fetch('/api/polls');
-      lastPolls = await res.json();
+      const res = await fetch('/api/polls', { cache: 'no-store' });
+      const polls = await res.json();
+      lastPolls = polls;
+      dataSignature = computeSignature(polls);
+      setReloadBannerVisible(false);
       renderPolls(lastPolls);
     }
 
+    async function checkRemoteChanges() {
+      if (document.hidden) return;
+      const activeEl = document.activeElement;
+      if (!createForm.hidden && activeEl && createForm.contains(activeEl)) return;
+      try {
+        const res = await fetch('/api/polls', { cache: 'no-store' });
+        if (!res.ok) return;
+        const polls = await res.json();
+        const sig = computeSignature(polls);
+        if (dataSignature && sig !== dataSignature) {
+          setReloadBannerVisible(true);
+        }
+      } catch {}
+    }
+
     loadPolls();
+    window.setInterval(checkRemoteChanges, 12000);
   </script>
 </body>
 </html>`
