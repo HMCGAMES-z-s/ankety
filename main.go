@@ -724,7 +724,7 @@ const indexHTML = `<!doctype html>
     async function delPoll(pollId) {
       const poll = lastPolls.find(p => p.id === pollId);
       const label = poll ? '"' + poll.question + '"' : 'tuto anketu';
-      if (!confirm('Opravdu smazat anketu ' + label + '?')) return;
+      if (!confirm('Opravdu smazat tuto anketu?')) return;
 
       const input = document.getElementById('user-' + pollId);
       const activeInput = document.activeElement && document.activeElement.id?.startsWith('user-')
