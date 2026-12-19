@@ -562,7 +562,7 @@ const indexHTML = `<!doctype html>
           out += esc(rawUrl);
         } else {
           const safeAttr = esc(safeHref);
-          const label = shortUrlLabel(url, 30);
+          const label = shortUrlLabel(url, 25);
           const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>';
           if (isImageUrl(safeHref)) {
             out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="" loading="lazy" onerror="this.parentElement.remove()"></a>' + linkHtml;
