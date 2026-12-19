@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,16 +38,23 @@ type Option struct {
 }
 
 type Store struct {
-	mu    sync.RWMutex
-	path  string
-	Polls []Poll `json:"polls"`
+	mu      sync.RWMutex
+	path    string
+	logPath string
+	logMu   sync.Mutex
+	Polls   []Poll `json:"polls"`
 }
 
 func newStore(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	s := &Store{path: path, Polls: []Poll{}}
+	s := &Store{
+		path:    path,
+		logPath: filepath.Join(dir, "access.log"),
+		Polls:   []Poll{},
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -78,6 +86,59 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	return os.Rename(tmp, s.path)
+}
+
+func clientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		parts := strings.Split(xff, ",")
+		if ip := strings.TrimSpace(parts[0]); ip != "" {
+			return ip
+		}
+	}
+	if xrip := strings.TrimSpace(r.Header.Get("X-Real-IP")); xrip != "" {
+		return xrip
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func sanitizeLogField(s string) string {
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func (s *Store) appendLog(r *http.Request, status int, actor, detail string) {
+	ts := time.Now().UTC().Format("02/Jan/2006:15:04:05 -0700")
+	line := fmt.Sprintf("%s - %s [%s] \"%s %s %s\" %d %s\n",
+		sanitizeLogField(clientIP(r)),
+		sanitizeLogField(actor),
+		ts,
+		r.Method,
+		r.URL.Path,
+		r.Proto,
+		status,
+		sanitizeLogField(detail),
+	)
+
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	f, err := os.OpenFile(s.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		log.Printf("access log open failed: %v", err)
+		return
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line); err != nil {
+		log.Printf("access log write failed: %v", err)
+	}
 }
 
 func randID(n int) string {
@@ -125,11 +186,13 @@ func main() {
 				Options  []string `json:"options"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:invalid_json")
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
 				return
 			}
 			q := strings.TrimSpace(req.Question)
 			if q == "" {
+				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:missing_question")
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chybí otázka"})
 				return
 			}
@@ -141,6 +204,7 @@ func main() {
 				}
 			}
 			if len(opts) < 2 || len(opts) > 10 {
+				store.appendLog(r, http.StatusBadRequest, "-", fmt.Sprintf("create_poll:invalid_options=%d", len(opts)))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "počet odpovědí musí být 2 až 10"})
 				return
 			}
@@ -158,9 +222,11 @@ func main() {
 			err := store.saveLocked()
 			store.mu.Unlock()
 			if err != nil {
+				store.appendLog(r, http.StatusInternalServerError, "-", "create_poll:save_error")
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
 				return
 			}
+			store.appendLog(r, http.StatusCreated, "-", fmt.Sprintf("create_poll:id=%s:opts=%d", poll.ID, len(opts)))
 			writeJSON(w, http.StatusCreated, poll)
 
 		default:
@@ -179,6 +245,14 @@ func main() {
 
 		// DELETE /api/polls/{id}
 		if len(parts) == 1 && r.Method == http.MethodDelete {
+			actor := strings.TrimSpace(r.Header.Get("X-Username"))
+			if actor == "" {
+				actor = strings.TrimSpace(r.URL.Query().Get("user"))
+			}
+			if runes := []rune(actor); len(runes) > 12 {
+				actor = string(runes[:12])
+			}
+
 			store.mu.Lock()
 			idx := -1
 			for i, p := range store.Polls {
@@ -189,6 +263,7 @@ func main() {
 			}
 			if idx == -1 {
 				store.mu.Unlock()
+				store.appendLog(r, http.StatusNotFound, actor, fmt.Sprintf("delete_poll:id=%s:not_found", pollID))
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "anketa nenalezena"})
 				return
 			}
@@ -196,9 +271,11 @@ func main() {
 			err := store.saveLocked()
 			store.mu.Unlock()
 			if err != nil {
+				store.appendLog(r, http.StatusInternalServerError, actor, fmt.Sprintf("delete_poll:id=%s:save_error", pollID))
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
 				return
 			}
+			store.appendLog(r, http.StatusOK, actor, fmt.Sprintf("delete_poll:id=%s", pollID))
 			writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 			return
 		}
@@ -210,12 +287,14 @@ func main() {
 				Username string `json:"username"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				store.appendLog(r, http.StatusBadRequest, "-", fmt.Sprintf("vote:id=%s:invalid_json", pollID))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
 				return
 			}
 			username := strings.TrimSpace(req.Username)
 			runeLen := utf8.RuneCountInString(username)
 			if req.OptionID == "" || runeLen < 3 || runeLen > 12 {
+				store.appendLog(r, http.StatusBadRequest, username, fmt.Sprintf("vote:id=%s:invalid_input", pollID))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username musí mít 3 až 12 znaků a vyber odpověď"})
 				return
 			}
@@ -260,16 +339,19 @@ func main() {
 
 			if !foundPoll {
 				store.mu.Unlock()
+				store.appendLog(r, http.StatusNotFound, username, fmt.Sprintf("vote:id=%s:not_found", pollID))
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "anketa nenalezena"})
 				return
 			}
 			if alreadyVoted {
 				store.mu.Unlock()
+				store.appendLog(r, http.StatusConflict, username, fmt.Sprintf("vote:id=%s:duplicate", pollID))
 				writeJSON(w, http.StatusConflict, map[string]string{"error": "Hele kámo, už jsi hlasoval!"})
 				return
 			}
 			if !foundOpt || updated == nil {
 				store.mu.Unlock()
+				store.appendLog(r, http.StatusBadRequest, username, fmt.Sprintf("vote:id=%s:opt=%s:not_found", pollID, req.OptionID))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "odpověď nenalezena"})
 				return
 			}
@@ -277,9 +359,11 @@ func main() {
 			err := store.saveLocked()
 			store.mu.Unlock()
 			if err != nil {
+				store.appendLog(r, http.StatusInternalServerError, username, fmt.Sprintf("vote:id=%s:save_error", pollID))
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
 				return
 			}
+			store.appendLog(r, http.StatusOK, username, fmt.Sprintf("vote:id=%s:opt=%s", pollID, req.OptionID))
 			writeJSON(w, http.StatusOK, updated)
 			return
 		}
@@ -287,7 +371,7 @@ func main() {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 
-	log.Printf("listening on %s (data: %s)", addr, dataFile)
+	log.Printf("listening on %s (data: %s, log: %s)", addr, dataFile, store.logPath)
 	log.Fatal(http.ListenAndServe(addr, mux))
 }
 
@@ -303,7 +387,7 @@ const indexHTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Interní ankety HMC</title>
+  <title>Ankety HMC</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
     .card { background: #1c1c1e; border: 1px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
@@ -333,9 +417,18 @@ const indexHTML = `<!doctype html>
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
     .site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
     .site-logo { width: 64px; height: auto; border-radius: 5px; object-fit: contain; flex: 0 0 auto; }
-    .emoji-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .65rem; }
+    .emoji-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .65rem; align-items: center; }
     .emoji-btn { padding: .3rem .52rem; font-size: 1rem; line-height: 1.1; background: #23252b; border: 1px solid #3f444e; border-radius: 5px; }
     .emoji-btn:hover { border-color: #7aa7d9; background: #2c313b; }
+    .emoji-toggle { padding: .32rem .65rem; font-size: .85rem; line-height: 1.1; background: #282b32; border: 1px dashed #525a68; border-radius: 5px; color: #cbd5e1; }
+    .emoji-toggle:hover { border-color: #93c5fd; color: #fff; }
+    .site-footer { margin-top: 2rem; padding-top: 1rem; text-align: center; }
+    .footer-link { display: inline-flex; align-items: center; gap: .45rem; color: #9ca3af; text-decoration: none; font-size: .9rem; }
+    .footer-link:hover { color: #fff; text-decoration: underline; }
+    .footer-link svg { width: 18px; height: 18px; fill: currentColor; flex: 0 0 auto; }
+    .q-link { color: #93c5fd; text-decoration: underline; word-break: break-word; }
+    .q-link:hover { color: #bfdbfe; }
+    .q-thumb { display: inline-block; vertical-align: baseline; max-height: 4rem; max-width: 6rem; margin: 0 .75rem 0 .5rem; border-radius: 4px; border: 1px solid #3f444e;object-fit: cover; background: #14161a; }
 
     /* doladění designu */
     body {
@@ -364,47 +457,21 @@ const indexHTML = `<!doctype html>
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="HMC GAMES: znovuzrozené legendární indie studio. Tvoříme hudbu a počítačové hry od roku 1989.">
   <meta name="author" content="Fred Brooker & Google Gemini">
-  <link rel="apple-touch-startup-image" href="https://hmcgames.com/img/logo.webp" type="image/webp">
   <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-152.webp" type="image/webp" sizes="152x152">
   <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-167.webp" type="image/webp" sizes="167x167">
   <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-180.webp" type="image/webp" sizes="180x180">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-16.webp" type="image/webp" sizes="16x16">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-24.webp" type="image/webp" sizes="24x24">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-29.webp" type="image/webp" sizes="29x29">
   <link rel="icon" href="https://hmcgames.com/img/favicon-32.webp" type="image/webp" sizes="32x32">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-40.webp" type="image/webp" sizes="40x40">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-48.webp" type="image/webp" sizes="48x48">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-57.webp" type="image/webp" sizes="57x57">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-58.webp" type="image/webp" sizes="58x58">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-60.webp" type="image/webp" sizes="60x60">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-64.webp" type="image/webp" sizes="64x64">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-70.webp" type="image/webp" sizes="70x70">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-72.webp" type="image/webp" sizes="72x72">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-76.webp" type="image/webp" sizes="76x76">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-87.webp" type="image/webp" sizes="87x87">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-96.webp" type="image/webp" sizes="96x96">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-114.webp" type="image/webp" sizes="114x114">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-120.webp" type="image/webp" sizes="120x120">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-128.webp" type="image/webp" sizes="128x128">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-144.webp" type="image/webp" sizes="144x144">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-150.webp" type="image/webp" sizes="150x150">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-152.webp" type="image/webp" sizes="152x152">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-167.webp" type="image/webp" sizes="167x167">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-180.webp" type="image/webp" sizes="180x180">
   <link rel="icon" href="https://hmcgames.com/img/favicon-192.webp" type="image/webp" sizes="192x192">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-196.webp" type="image/webp" sizes="196x196">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-256.webp" type="image/webp" sizes="256x256">
-  <link rel="icon" href="https://hmcgames.com/img/favicon-310.webp" type="image/webp" sizes="310x310">
   <link rel="icon" href="https://hmcgames.com/img/favicon-320.webp" type="image/webp" sizes="320x320">
 </head>
 <body>
   <h1 class="site-title">
     <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
-    Interní ankety
+    Ankety
   </h1>
   <form class="card create-card" id="createForm">
     <div class="row">
-      <input id="question" placeholder="Tvoje otázka ..." required>
+      <input id="question" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec ..." required>
     </div>
     <div id="optionsList">
       <div class="row"><input placeholder="Odpověď 1" required></div>
@@ -418,17 +485,98 @@ const indexHTML = `<!doctype html>
     <div class="muted" id="msg"></div>
   </form>
   <div id="polls"></div>
+  <footer class="site-footer">
+    <a class="footer-link" href="https://github.com/HMCGAMES-z-s/ankety/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+      </svg>
+      <span style="text-decoration:underline;">Changelog</span>
+    </a>
+  </footer>
   <script>
+    const USER_KEY = 'ankety_username';
+
     const optionsList = document.getElementById('optionsList');
     const addOpt = document.getElementById('addOpt');
     const msg = document.getElementById('msg');
-    const USER_KEY = 'ankety_username';
     const createForm = document.getElementById('createForm');
     const questionInput = document.getElementById('question');
     const emojiBar = document.getElementById('emojiBar');
-    const EMOJIS = ['👍', '👎', '❌', '✅', '❓', '💡', '🔥', '🎧', '⏳', '☠️', '🤖', '😃', '😶‍🌫️', '💩'];
+
+    // limit ikon zobrazených před rozbalením
+    const EMOJI_PREVIEW_LIMIT = 10;
+    const EMOJIS = [
+      '👍', '👎', '✅', '❌', '❓', '💡', '🔥', '❤️', '🤝', '🆓',
+      '😃', '😎', '😐', '🤮', '🤡', '👽', '👾', '😻', '😶‍🌫️', '💩',
+      '☠️', '🤖', '🎧', '🎵', '🎹', '🍕', '❄️', '🌡️', '🍸', '🥃',
+      '🍷', '🍺', '🍄', '☃️', '🐧', '📱', '💥', '💊', '⏳', '⏰',
+      '🗑️', '⛔', '☣️', '☯️', '✝️', '🟠', '🟡', '🟢', '🟣', '🟤',
+      '🔵', '⚪', '🔴', '⚫', '🔘', '⭕', '💞'
+    ];
+    let emojisExpanded = false;
 
     let lastTargetInput = questionInput;
+
+    function isImageUrl(urlStr) {
+      try {
+        const u = new URL(urlStr);
+        if (u.protocol !== 'https:') return false;
+        return /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(u.pathname + u.search);
+      } catch {
+        return false;
+      }
+    }
+
+    function shortUrlLabel(url, maxLen = 50) {
+      const displayUrl = url.replace(/^https:\/\//i, '');
+      const chars = [...displayUrl];
+      if (chars.length <= maxLen) return displayUrl;
+      const keep = Math.max(4, maxLen - 1);
+      return chars.slice(0, keep).join('') + '…';
+    }
+
+    function formatQuestion(text) {
+      const re = /(https:\/\/[^\s<>"']+)/g;
+      let out = '';
+      let lastIndex = 0;
+
+      for (const match of text.matchAll(re)) {
+        const rawUrl = match[0];
+        const idx = match.index ?? 0;
+        out += esc(text.slice(lastIndex, idx));
+
+        // Odtrhne případnou interpunkci nalepenou na konci URL
+        const cleanMatch = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
+        const url = cleanMatch ? cleanMatch[1] : rawUrl;
+        const trailing = cleanMatch ? cleanMatch[2] : '';
+
+        let safeHref = '';
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === 'https:') safeHref = parsed.href;
+        } catch {
+          safeHref = '';
+        }
+
+        if (!safeHref) {
+          out += esc(rawUrl);
+        } else {
+          const safeAttr = esc(safeHref);
+          const label = shortUrlLabel(url, 30);
+          const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>';
+          if (isImageUrl(safeHref)) {
+            out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="" loading="lazy" onerror="this.parentElement.remove()"></a>' + linkHtml;
+          } else {
+            out += linkHtml;
+          }
+        }
+        out += esc(trailing);
+        lastIndex = idx + rawUrl.length;
+      }
+
+      out += esc(text.slice(lastIndex));
+      return out;
+    }    
 
     function isCreateInput(el) {
       return el instanceof HTMLInputElement && createForm.contains(el);
@@ -450,18 +598,40 @@ const indexHTML = `<!doctype html>
       lastTargetInput = target;
     }
 
-    EMOJIS.forEach((emo) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'emoji-btn';
-      btn.textContent = emo;
-      btn.title = 'Vložit ' + emo;
-      btn.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        insertAtCursor(lastTargetInput, emo);
+    function renderEmojiBar() {
+      emojiBar.innerHTML = '';
+      const hasMore = EMOJIS.length > EMOJI_PREVIEW_LIMIT;
+      const visibleEmojis = emojisExpanded ? EMOJIS : EMOJIS.slice(0, EMOJI_PREVIEW_LIMIT);
+
+      visibleEmojis.forEach((emo) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'emoji-btn';
+        btn.textContent = emo;
+        btn.title = 'Vložit ' + emo;
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          insertAtCursor(lastTargetInput, emo);
+        });
+        emojiBar.appendChild(btn);
       });
-      emojiBar.appendChild(btn);
-    });
+
+      if (hasMore) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'emoji-toggle';
+        toggle.textContent = emojisExpanded ? 'skrýt' : '+' + (EMOJIS.length - EMOJI_PREVIEW_LIMIT);
+        toggle.title = emojisExpanded ? 'Skrýt další ikony' : 'Zobrazit další ikony';
+        toggle.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          emojisExpanded = !emojisExpanded;
+          renderEmojiBar();
+        });
+        emojiBar.appendChild(toggle);
+      }
+    }
+
+    renderEmojiBar();
 
     function getSavedUsername() {
       try {
@@ -506,7 +676,7 @@ const indexHTML = `<!doctype html>
       const author = ((activeUserInput ? activeUserInput.value : '') || getSavedUsername()).trim();
 
       if (author && question) {
-        const prefix = author + ': ';
+        const prefix = author + ':&nbsp;';
         if (!question.toLowerCase().startsWith(prefix.toLowerCase())) {
           question = prefix + question;
         }
@@ -555,7 +725,15 @@ const indexHTML = `<!doctype html>
       const poll = lastPolls.find(p => p.id === pollId);
       const label = poll ? '"' + poll.question + '"' : 'tuto anketu';
       if (!confirm('Opravdu smazat anketu ' + label + '?')) return;
-      await fetch('/api/polls/' + pollId, { method: 'DELETE' });
+
+      const input = document.getElementById('user-' + pollId);
+      const activeInput = document.activeElement && document.activeElement.id?.startsWith('user-')
+        ? document.activeElement
+        : null;
+      const actor = ((input ? input.value : '') || (activeInput ? activeInput.value : '') || getSavedUsername()).trim();
+
+      const qs = actor ? '?user=' + encodeURIComponent(actor) : '';
+      await fetch('/api/polls/' + pollId + qs, { method: 'DELETE' });
       loadPolls();
     }
 
@@ -615,7 +793,7 @@ const indexHTML = `<!doctype html>
           : '';
 
         return '<div class="card">' +
-          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + esc(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + formatQuestion(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
           statusHtml +
