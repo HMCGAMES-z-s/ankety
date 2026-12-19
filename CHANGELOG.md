@@ -8,6 +8,9 @@ All notable changes to this project are documented in this file by Google Gemini
 
 - Collapsible poll creation form behind a `+ Vytvořit anketu` launcher button (with a `Zavřít` action to hide it again).
 - Scroll-triggered fade-in animation (`-30px` vertical offset via `IntersectionObserver`, respecting `prefers-reduced-motion`) for poll cards.
+- Smooth scroll-up button (`↑`) fading in/out after scrolling past `100px`.
+- Floating red reload banner button (`↻ Nové změny`) at the top when polling `/api/polls` (every 12s, `Cache-Control: no-store`) detects remote changes.
+- Border sweep flash animation (`vote-flash`) on a poll card after casting a vote.
 - Poll counter badges (`1/5`) next to poll titles using `tabular-nums` styling.
 - Quick-insert emoji toolbar below poll creation fields with cursor-aware insertion (UTF-16 offset handling), grouped/sorted icons, a configurable preview limit, and a reveal/hide toggle.
 - Automatic author prefix (`username:`) on newly created polls when a username is available.
@@ -18,6 +21,8 @@ All notable changes to this project are documented in this file by Google Gemini
 
 ### Changed
 
+- Enlarged the current index numeral inside `.poll-index` relative to the total count and updated its numbering formula.
+- Removed full-list re-renders and fade-in flicker when typing `username`, updating vote states in place and preserving already-revealed cards across reloads.
 - Enforced a minimum poll question length of 10 characters on both client and server.
 - Hid the `+ další odpověď` button once the 10-option limit is reached.
 - Refined the dark theme palette with a subtle vertical gradient background, distinct poll-creation and username input styling, and HMC logo header integration.
