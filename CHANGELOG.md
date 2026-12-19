@@ -21,6 +21,7 @@ All notable changes to this project are documented in this file by Google Gemini
 
 ### Changed
 
+- CSS styles proper minification.
 - Enlarged the current index numeral inside `.poll-index` relative to the total count and updated its numbering formula.
 - Removed full-list re-renders and fade-in flicker when typing `username`, updating vote states in place and preserving already-revealed cards across reloads.
 - Enforced a minimum poll question length of 10 characters on both client and server.
