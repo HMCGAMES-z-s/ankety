@@ -191,9 +191,9 @@ func main() {
 				return
 			}
 			q := strings.TrimSpace(req.Question)
-			if q == "" {
-				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:missing_question")
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chybí otázka"})
+			if utf8.RuneCountInString(q) < 10 {
+				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:question_too_short")
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "otázka musí mít alespoň 10 znaků"})
 				return
 			}
 			var opts []Option
@@ -295,7 +295,7 @@ func main() {
 			runeLen := utf8.RuneCountInString(username)
 			if req.OptionID == "" || runeLen < 3 || runeLen > 12 {
 				store.appendLog(r, http.StatusBadRequest, username, fmt.Sprintf("vote:id=%s:invalid_input", pollID))
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username musí mít 3 až 12 znaků a vyber odpověď"})
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username musí mít 3-12 znaků + odpověď"})
 				return
 			}
 
@@ -392,6 +392,9 @@ const indexHTML = `<!doctype html>
     body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
     .card { background: #1c1c1e; border: 1px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
     .card.create-card { background: #16202d; border-color: #2b4c7e; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .15); }
+    .create-launcher { display: flex; justify-content: flex-start; margin-bottom: 1rem; }
+    .card.poll-card { opacity: 0; transform: translateY(50px); transition: opacity .45s ease, transform .45s ease; }
+    .card.poll-card.is-visible { opacity: 1; transform: translateY(0); }
     input, button { font: inherit; padding: .55rem .75rem; border-radius: 5px; border: 1px solid #444; background: #262629; color: #fff; }
     input.user-input { font-family: monospace; background: #172133; border-color: #3b82f6; }
     input.user-input:focus { outline: none; border-color: #93c5fd; box-shadow: 0 0 0 2px rgba(59, 130, 246, .25); }
@@ -411,8 +414,12 @@ const indexHTML = `<!doctype html>
     .opt-stat { min-width: 7.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
     .title-wrap { display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
-    .poll-index { display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55); border-radius: 999px; padding: .18rem .58rem; }
+    .poll-index { position: relative; top: -5px; display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55); border-radius: 999px; padding: .18rem .58rem; }
     .muted { color: #9ca3af; font-size: .9rem; }
+    .mono {font-family: monospace;}
+    .noselect {-webkit-user-select:none;-ms-user-select:none;user-select:none;}
+    .notap {cursor: pointer;-webkit-tap-highlight-color: transparent;-moz-tap-highlight-color: transparent;-ms-tap-highlight-color: transparent;tap-highlight-color: transparent;}
+    .nowrap {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .err { color: #f87171; font-weight: 700; text-align: center; margin: .45rem 0; }
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
     .site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
@@ -426,7 +433,7 @@ const indexHTML = `<!doctype html>
     .footer-link { display: inline-flex; align-items: center; gap: .45rem; color: #9ca3af; text-decoration: none; font-size: .9rem; }
     .footer-link:hover { color: #fff; text-decoration: underline; }
     .footer-link svg { width: 18px; height: 18px; fill: currentColor; flex: 0 0 auto; }
-    .q-link { color: #93c5fd; text-decoration: underline; word-break: break-word; }
+    .q-link { color: #93c5fd; text-decoration: none; word-break: break-word; font-weight: normal; font-size: 0.75rem;}
     .q-link:hover { color: #bfdbfe; }
     .q-thumb { display: inline-block; vertical-align: baseline; max-height: 4rem; max-width: 6rem; margin: 0 .75rem 0 .5rem; border-radius: 4px; border: 1px solid #3f444e;object-fit: cover; background: #14161a; }
 
@@ -449,6 +456,9 @@ const indexHTML = `<!doctype html>
     button { cursor: pointer; background: #235390; border-color: #2b62a8; }
     button.danger { background: #991b1b; border-color: #991b1b; }
     button.ghost { background: #282b32; border-color: #3f444e; }
+    @media (prefers-reduced-motion: reduce) {
+      .card.poll-card { opacity: 1; transform: none; transition: none; }
+    }
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -469,18 +479,22 @@ const indexHTML = `<!doctype html>
     <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
     Ankety
   </h1>
-  <form class="card create-card" id="createForm">
+  <div class="create-launcher">
+    <button type="button" class="noselect" id="toggleCreateBtn" aria-expanded="false" aria-controls="createForm">+ Vytvořit anketu</button>
+  </div>
+  <form class="card create-card" id="createForm" hidden>
     <div class="row">
-      <input id="question" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec ..." required>
+      <input id="question" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec (min. 10 znaků) ..." minlength="10" required>
     </div>
     <div id="optionsList">
       <div class="row"><input placeholder="Odpověď 1" required></div>
       <div class="row"><input placeholder="Odpověď 2" required></div>
     </div>
-    <div class="emoji-bar" id="emojiBar" aria-label="rychlé vložení emojis"></div>
+    <div class="emoji-bar noselect notap" id="emojiBar" aria-label="rychlé vložení emojis"></div>
     <div class="row create-actions">
-      <button type="button" class="ghost" id="addOpt">+ další odpověď (10 max)</button>
-      <button type="submit" class="submit-btn">Vytvořit anketu</button>
+      <button type="button" class="ghost noselect" id="addOpt">+ další odpověď</button>
+      <button type="button" class="ghost noselect" id="cancelCreateBtn">Zavřít</button>
+      <button type="submit" class="submit-btn noselect">Vytvořit anketu</button>
     </div>
     <div class="muted" id="msg"></div>
   </form>
@@ -500,8 +514,23 @@ const indexHTML = `<!doctype html>
     const addOpt = document.getElementById('addOpt');
     const msg = document.getElementById('msg');
     const createForm = document.getElementById('createForm');
+    const toggleCreateBtn = document.getElementById('toggleCreateBtn');
+    const cancelCreateBtn = document.getElementById('cancelCreateBtn');
     const questionInput = document.getElementById('question');
     const emojiBar = document.getElementById('emojiBar');
+
+    function setCreateFormOpen(open) {
+      createForm.hidden = !open;
+      toggleCreateBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggleCreateBtn.hidden = open;
+      if (open) {
+        msg.textContent = '';
+        questionInput.focus();
+      }
+    }
+
+    toggleCreateBtn.onclick = () => setCreateFormOpen(true);
+    cancelCreateBtn.onclick = () => setCreateFormOpen(false);
 
     // limit ikon zobrazených před rozbalením
     const EMOJI_PREVIEW_LIMIT = 10;
@@ -535,7 +564,7 @@ const indexHTML = `<!doctype html>
       return chars.slice(0, keep).join('') + '…';
     }
 
-    function formatQuestion(text) {
+    function formatRichText(text) {
       const re = /(https:\/\/[^\s<>"']+)/g;
       let out = '';
       let lastIndex = 0;
@@ -545,7 +574,6 @@ const indexHTML = `<!doctype html>
         const idx = match.index ?? 0;
         out += esc(text.slice(lastIndex, idx));
 
-        // Odtrhne případnou interpunkci nalepenou na konci URL
         const cleanMatch = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
         const url = cleanMatch ? cleanMatch[1] : rawUrl;
         const trailing = cleanMatch ? cleanMatch[2] : '';
@@ -576,7 +604,7 @@ const indexHTML = `<!doctype html>
 
       out += esc(text.slice(lastIndex));
       return out;
-    }    
+    }
 
     function isCreateInput(el) {
       return el instanceof HTMLInputElement && createForm.contains(el);
@@ -650,8 +678,12 @@ const indexHTML = `<!doctype html>
     }
 
     function updateAddBtn() {
-      addOpt.disabled = optionsList.children.length >= 10;
+      const atMax = optionsList.children.length >= 10;
+      addOpt.disabled = atMax;
+      addOpt.hidden = atMax;
     }
+
+    updateAddBtn();
 
     addOpt.onclick = () => {
       if (optionsList.children.length >= 10) return;
@@ -668,6 +700,11 @@ const indexHTML = `<!doctype html>
       e.preventDefault();
       msg.textContent = '';
       let question = document.getElementById('question').value.trim();
+      if ([...question].length < 10) {
+        msg.textContent = 'Otázka musí mít alespoň 10 znaků.';
+        questionInput.focus();
+        return;
+      }
       const options = [...optionsList.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
 
       const activeUserInput = document.activeElement && document.activeElement.id?.startsWith('user-')
@@ -688,10 +725,11 @@ const indexHTML = `<!doctype html>
         body: JSON.stringify({ question, options })
       });
       const data = await res.json();
-      if (!res.ok) { msg.textContent = data.error || 'Chyba'; return; }
+      if (!res.ok) { msg.textContent = data.error || 'Chyba!'; return; }
       e.target.reset();
       optionsList.innerHTML = '<div class="row"><input placeholder="Odpověď 1" required></div><div class="row"><input placeholder="Odpověď 2" required></div>';
       updateAddBtn();
+      setCreateFormOpen(false);
       loadPolls();
     };
 
@@ -742,6 +780,39 @@ const indexHTML = `<!doctype html>
     }
 
     let lastPolls = [];
+    let pollObserver = null;
+
+    function setupPollScrollReveal(root) {
+      if (pollObserver) pollObserver.disconnect();
+      const cards = [...root.querySelectorAll('.poll-card')];
+      if (!cards.length) return;
+
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        cards.forEach(c => c.classList.add('is-visible'));
+        return;
+      }
+
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      cards.forEach(card => {
+        const rect = card.getBoundingClientRect();
+        if (rect.top < vh * 0.95) {
+          requestAnimationFrame(() => card.classList.add('is-visible'));
+        }
+      });
+
+      pollObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            pollObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+
+      cards.forEach(card => {
+        if (!card.classList.contains('is-visible')) pollObserver.observe(card);
+      });
+    }
 
     function syncUserInputs(value, exceptId) {
       document.querySelectorAll('input[id^="user-"]').forEach(inp => {
@@ -775,10 +846,10 @@ const indexHTML = `<!doctype html>
           const isMine = myVote && myVote.option_id === o.id;
           const cls = 'vote-btn' + (isMine ? ' mine' : '');
           const disabled = myVote ? 'disabled' : '';
-          return '<div class="opt">' +
+          return '<div class="opt noselect notap">' +
             '<button ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
               '<span class="opt-bar" style="width:' + pct + '%"></span>' +
-              '<span class="opt-label">' + esc(o.text) + '</span>' +
+              '<span class="opt-label">' + formatRichText(o.text) + '</span>' +
             '</button>' +
             '<span class="opt-stat">' + o.votes + ' (' + pct + '%)</span>' +
           '</div>';
@@ -786,14 +857,14 @@ const indexHTML = `<!doctype html>
 
         const votersHtml = voters.length
           ? voters.map(v => '<b>' + esc(v.username) + '</b> (' + esc(optMap[v.option_id] || '') + ')').join(', ')
-          : 'zatím nikdo';
+          : '—';
 
         const statusHtml = myVote
           ? '<div class="muted" style="text-align:center">už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong></div>'
           : '';
 
-        return '<div class="card">' +
-          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + formatQuestion(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+        return '<div class="card poll-card">' +
+          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
           statusHtml +
@@ -802,6 +873,8 @@ const indexHTML = `<!doctype html>
           '<div class="muted" style="margin-top:.5rem;padding-top:1rem;border-top:2px solid #333">hlasy: ' + votersHtml + '</div>' +
         '</div>';
       }).join('');
+
+      setupPollScrollReveal(root);
 
       if (activePollId) {
         const restored = document.getElementById('user-' + activePollId);

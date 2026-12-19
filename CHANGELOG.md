@@ -6,17 +6,21 @@ All notable changes to this project are documented in this file by Google Gemini
 
 ### Added
 
+- Collapsible poll creation form behind a `+ Vytvořit anketu` launcher button (with a `Zavřít` action to hide it again).
+- Scroll-triggered fade-in animation (`-30px` vertical offset via `IntersectionObserver`, respecting `prefers-reduced-motion`) for poll cards.
 - Poll counter badges (`1/5`) next to poll titles using `tabular-nums` styling.
 - Quick-insert emoji toolbar below poll creation fields with cursor-aware insertion (UTF-16 offset handling), grouped/sorted icons, a configurable preview limit, and a reveal/hide toggle.
-- Automatic author prefix (`username:&nbsp;`) on newly created polls when a username is available.
+- Automatic author prefix (`username:`) on newly created polls when a username is available.
 - Confirmation dialog before deleting a poll.
 - Centered footer link to `CHANGELOG.md` with a GitHub icon.
 - Append-only Apache-style operation log (`access.log` alongside `DATA_FILE`) recording poll creation, voting, and deletion (including client IP, status, and actor username).
-- Automatic `https://` linkification in poll questions opening in a new tab, with inline thumbnails (aligned to baseline) for image URLs and shortened labels without the `https://` prefix.
+- Automatic `https://` linkification in poll questions and options opening in a new tab, with inline thumbnails (aligned to baseline) for image URLs and shortened labels without the `https://` prefix.
 
 ### Changed
 
+- Enforced a minimum poll question length of 10 characters on both client and server.
+- Hid the `+ další odpověď` button once the 10-option limit is reached.
 - Refined the dark theme palette with a subtle vertical gradient background, distinct poll-creation and username input styling, and HMC logo header integration.
-- Aligned the **Create poll** submit button to the right side of the creation action bar.
+- Aligned the **Vytvořit anketu** submit button to the right side of the creation action bar.
 - Updated poll option buttons with proportional vote bars and vote-share styling.
 - Streamlined `<head>` icon links to keep only the core sizes needed for desktop, iOS, and Android installation.
