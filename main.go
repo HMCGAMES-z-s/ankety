@@ -583,7 +583,7 @@ const indexHTML = `<!doctype html>
   <link rel="icon" href="https://hmcgames.com/img/favicon-320.webp" type="image/webp" sizes="320x320">
 </head>
 <body>
-  <button type="button" class="reload-banner-btn noselect notap" id="reloadBannerBtn" aria-label="Obnovit ankety">↻ Nové změny</button>
+  <button type="button" class="reload-banner-btn noselect notap" id="reloadBannerBtn" aria-label="načíst znovu">↻ načíst znovu</button>
   <h1 class="site-title">
     <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
     Ankety
@@ -608,7 +608,7 @@ const indexHTML = `<!doctype html>
     <div class="muted" id="msg"></div>
   </form>
   <div id="polls"></div>
-  <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="Zpět nahoru" title="Zpět nahoru">↑</button>
+  <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="Zpět nahoru" title="Zpět nahoru">▲</button>
   <footer class="site-footer">
     <a class="footer-link" href="https://github.com/HMCGAMES-z-s/ankety/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 16 16" aria-hidden="true">
