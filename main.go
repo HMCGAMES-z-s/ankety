@@ -514,8 +514,10 @@ const indexHTML = `<!doctype html>
 
     .scroll-top-btn {
       position: fixed;
-      right: 1.25rem;
-      bottom: 1.25rem;
+      right: 2rem;
+      bottom: 2rem;
+      font-weight: bold;
+      font-size: 2rem;
       z-index: 50;
       width: 44px;
       height: 44px;
