@@ -393,7 +393,7 @@ const indexHTML = `<!doctype html>
     .card { background: #1c1c1e; border: 1px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
     .card.create-card { background: #16202d; border-color: #2b4c7e; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .15); }
     .create-launcher { display: flex; justify-content: flex-start; margin-bottom: 1rem; }
-    .card.poll-card { opacity: 0; transform: translateY(50px); transition: opacity .45s ease, transform .45s ease; }
+    .card.poll-card { opacity: 0; transform: translateY(25px); transition: opacity .45s ease, transform .45s ease; }
     .card.poll-card.is-visible { opacity: 1; transform: translateY(0); }
     input, button { font: inherit; padding: .55rem .75rem; border-radius: 5px; border: 1px solid #444; background: #262629; color: #fff; }
     input.user-input { font-family: monospace; background: #172133; border-color: #3b82f6; }
@@ -414,7 +414,25 @@ const indexHTML = `<!doctype html>
     .opt-stat { min-width: 7.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
     .title-wrap { display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
-    .poll-index { position: relative; top: -5px; display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55); border-radius: 999px; padding: .18rem .58rem; }
+    .poll-index {
+      position: relative;
+      top: -5px;
+      display: inline-flex;
+      align-items: baseline;
+      gap: .08rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .78rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      white-space: nowrap;
+      color: #fde68a;
+      background: rgba(180, 110, 10, .26);
+      border: 1px solid rgba(245, 158, 11, .55);
+      border-radius: 999px;
+      padding: .18rem .58rem;
+    }
+    .poll-index-num { font-size: 1.25em;line-height: 1; }
     .muted { color: #9ca3af; font-size: .9rem; }
     .mono {font-family: monospace;}
     .noselect {-webkit-user-select:none;-ms-user-select:none;user-select:none;}
@@ -437,6 +455,39 @@ const indexHTML = `<!doctype html>
     .q-link:hover { color: #bfdbfe; }
     .q-thumb { display: inline-block; vertical-align: baseline; max-height: 4rem; max-width: 6rem; margin: 0 .75rem 0 .5rem; border-radius: 4px; border: 1px solid #3f444e;object-fit: cover; background: #14161a; }
 
+    .scroll-top-btn {
+      position: fixed;
+      right: 2rem;
+      bottom: 2rem;
+      z-index: 50;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #1d293b;
+      border: 1px solid #3b82f6;
+      color: #307df0;
+      font-weight: bold;
+      font-size: 2rem;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity .28s ease, transform .28s ease, background-color .2s ease, border-color .2s ease;
+    }
+    .scroll-top-btn.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .scroll-top-btn:hover {
+      background: #235390;
+      border-color: #93c5fd;
+    }
+
     /* doladění designu */
     body {
       font-family: system-ui, sans-serif;
@@ -458,6 +509,7 @@ const indexHTML = `<!doctype html>
     button.ghost { background: #282b32; border-color: #3f444e; }
     @media (prefers-reduced-motion: reduce) {
       .card.poll-card { opacity: 1; transform: none; transition: none; }
+      .scroll-top-btn { transition: none; }
     }
   </style>
   <meta name="google" content="notranslate">
@@ -499,6 +551,7 @@ const indexHTML = `<!doctype html>
     <div class="muted" id="msg"></div>
   </form>
   <div id="polls"></div>
+  <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="zpět" title="zpět">▲</button>
   <footer class="site-footer">
     <a class="footer-link" href="https://github.com/HMCGAMES-z-s/ankety/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -518,6 +571,7 @@ const indexHTML = `<!doctype html>
     const cancelCreateBtn = document.getElementById('cancelCreateBtn');
     const questionInput = document.getElementById('question');
     const emojiBar = document.getElementById('emojiBar');
+    const scrollTopBtn = document.getElementById('scrollTopBtn');
 
     function setCreateFormOpen(open) {
       createForm.hidden = !open;
@@ -781,6 +835,7 @@ const indexHTML = `<!doctype html>
 
     let lastPolls = [];
     let pollObserver = null;
+    const revealedPollIds = new Set();
 
     function setupPollScrollReveal(root) {
       if (pollObserver) pollObserver.disconnect();
@@ -788,21 +843,28 @@ const indexHTML = `<!doctype html>
       if (!cards.length) return;
 
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        cards.forEach(c => c.classList.add('is-visible'));
+        cards.forEach(c => {
+          c.classList.add('is-visible');
+          if (c.dataset.pollId) revealedPollIds.add(c.dataset.pollId);
+        });
         return;
       }
 
       const vh = window.innerHeight || document.documentElement.clientHeight;
       cards.forEach(card => {
+        const pid = card.dataset.pollId;
         const rect = card.getBoundingClientRect();
-        if (rect.top < vh * 0.95) {
+        if (revealedPollIds.has(pid) || rect.top < vh * 0.95) {
           requestAnimationFrame(() => card.classList.add('is-visible'));
+          if (pid) revealedPollIds.add(pid);
         }
       });
 
       pollObserver = new IntersectionObserver((entries) => {
         entries.forEach(entry => {
           if (entry.isIntersecting) {
+            const pid = entry.target.dataset.pollId;
+            if (pid) revealedPollIds.add(pid);
             entry.target.classList.add('is-visible');
             pollObserver.unobserve(entry.target);
           }
@@ -818,6 +880,31 @@ const indexHTML = `<!doctype html>
       document.querySelectorAll('input[id^="user-"]').forEach(inp => {
         if (inp.id !== exceptId && inp.value !== value) {
           inp.value = value;
+        }
+      });
+    }
+
+    function updatePollVoteStates(polls) {
+      const savedUser = getSavedUsername().toLowerCase();
+      polls.forEach((p) => {
+        const voters = p.voters || [];
+        const myVote = savedUser
+          ? voters.find(v => (v.username || '').trim().toLowerCase() === savedUser)
+          : null;
+
+        p.options.forEach((o) => {
+          const btn = document.getElementById('opt-' + p.id + '-' + o.id);
+          if (!btn) return;
+          const isMine = !!(myVote && myVote.option_id === o.id);
+          btn.classList.toggle('mine', isMine);
+          btn.disabled = !!myVote;
+        });
+
+        const statusEl = document.getElementById('status-' + p.id);
+        if (statusEl) {
+          statusEl.innerHTML = myVote
+            ? '<div class="muted" style="text-align:center">už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong></div>'
+            : '';
         }
       });
     }
@@ -847,7 +934,7 @@ const indexHTML = `<!doctype html>
           const cls = 'vote-btn' + (isMine ? ' mine' : '');
           const disabled = myVote ? 'disabled' : '';
           return '<div class="opt noselect notap">' +
-            '<button ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
+            '<button id="opt-' + p.id + '-' + o.id + '" ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
               '<span class="opt-bar" style="width:' + pct + '%"></span>' +
               '<span class="opt-label">' + formatRichText(o.text) + '</span>' +
             '</button>' +
@@ -863,11 +950,13 @@ const indexHTML = `<!doctype html>
           ? '<div class="muted" style="text-align:center">už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong></div>'
           : '';
 
-        return '<div class="card poll-card">' +
-          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+        const badgeNum = totalPolls + (totalPolls - idx);
+
+        return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
+          '<div class="head"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
-          statusHtml +
+          '<div id="status-' + p.id + '">' + statusHtml + '</div>' +
           '<div class="err" id="err-' + p.id + '"></div>' +
           '<div class="total">celkem hlasů: ' + total + '</div>' +
           '<div class="muted" style="margin-top:.5rem;padding-top:1rem;border-top:2px solid #333">hlasy: ' + votersHtml + '</div>' +
@@ -888,8 +977,20 @@ const indexHTML = `<!doctype html>
     function onUserInput(inputEl) {
       saveUsername(inputEl.value);
       syncUserInputs(inputEl.value, inputEl.id);
-      renderPolls(lastPolls);
+      updatePollVoteStates(lastPolls);
     }
+
+    function updateScrollTopBtn() {
+      const y = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+      scrollTopBtn.classList.toggle('is-visible', y > 100);
+    }
+
+    scrollTopBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    window.addEventListener('scroll', updateScrollTopBtn, { passive: true });
+    updateScrollTopBtn();
 
     async function loadPolls() {
       const res = await fetch('/api/polls');
