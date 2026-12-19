@@ -328,6 +328,9 @@ const indexHTML = `<!doctype html>
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
 	.site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
 	.site-logo { width: 64px; height: auto; border-radius: 10px; object-fit: contain; flex: 0 0 auto; }
+  .emoji-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .65rem; }
+  .emoji-btn { padding: .3rem .52rem; font-size: 1rem; line-height: 1.1; background: #23252b; border: 1px solid #3f444e; border-radius: 7px; }
+  .emoji-btn:hover { border-color: #7aa7d9; background: #2c313b; }
 
 	/* doladění designu */
 	body {
@@ -402,6 +405,7 @@ const indexHTML = `<!doctype html>
       <div class="row"><input placeholder="Odpověď 1" required></div>
       <div class="row"><input placeholder="Odpověď 2" required></div>
     </div>
+    <div class="emoji-bar" id="emojiBar" aria-label="rychlé vložení emojis"></div>
     <div class="row">
       <button type="button" class="ghost" id="addOpt">+ další odpověď (10 max)</button>
       <button type="submit">Vytvořit anketu</button>
@@ -414,6 +418,45 @@ const indexHTML = `<!doctype html>
     const addOpt = document.getElementById('addOpt');
     const msg = document.getElementById('msg');
     const USER_KEY = 'ankety_username';
+    const createForm = document.getElementById('createForm');
+    const questionInput = document.getElementById('question');
+    const emojiBar = document.getElementById('emojiBar');
+    const EMOJIS = ['👍', '👎', '❌', '✅', '❓', '💡', '🔥', '🎧', '⏳', '☠️', '🤖', '😃', '😶‍🌫️', '💩'];
+
+    let lastTargetInput = questionInput;
+
+    function isCreateInput(el) {
+      return el instanceof HTMLInputElement && createForm.contains(el);
+    }
+
+    createForm.addEventListener('focusin', (e) => {
+      if (isCreateInput(e.target)) lastTargetInput = e.target;
+    });
+
+    function insertAtCursor(input, text) {
+      const target = isCreateInput(input) ? input : questionInput;
+      const start = typeof target.selectionStart === 'number' ? target.selectionStart : target.value.length;
+      const end = typeof target.selectionEnd === 'number' ? target.selectionEnd : target.value.length;
+      const nextVal = target.value.slice(0, start) + text + target.value.slice(end);
+      target.value = nextVal;
+      const pos = start + text.length;
+      target.focus();
+      target.setSelectionRange(pos, pos);
+      lastTargetInput = target;
+    }
+
+    EMOJIS.forEach((emo) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emoji-btn';
+      btn.textContent = emo;
+      btn.title = 'Vložit ' + emo;
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        insertAtCursor(lastTargetInput, emo);
+      });
+      emojiBar.appendChild(btn);
+    });
 
     function getSavedUsername() {
       try {
