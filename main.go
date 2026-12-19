@@ -676,7 +676,7 @@ const indexHTML = `<!doctype html>
       const author = ((activeUserInput ? activeUserInput.value : '') || getSavedUsername()).trim();
 
       if (author && question) {
-        const prefix = author + ':&nbsp;';
+        const prefix = author + ': ';
         if (!question.toLowerCase().startsWith(prefix.toLowerCase())) {
           question = prefix + question;
         }
