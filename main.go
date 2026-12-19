@@ -306,44 +306,49 @@ const indexHTML = `<!doctype html>
   <title>Interní ankety HMC</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
-    .card { background: #1c1c1e; border: 1px solid #333; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    .card { background: #1c1c1e; border: 1px solid #333; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
     .card.create-card { background: #16202d; border-color: #2b4c7e; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .15); }
-    input, button { font: inherit; padding: .55rem .75rem; border-radius: 7px; border: 1px solid #444; background: #262629; color: #fff; }
-    input.user-input { background: #172133; border-color: #3b82f6; }
+    input, button { font: inherit; padding: .55rem .75rem; border-radius: 5px; border: 1px solid #444; background: #262629; color: #fff; }
+    input.user-input { font-family: monospace; background: #172133; border-color: #3b82f6; }
     input.user-input:focus { outline: none; border-color: #93c5fd; box-shadow: 0 0 0 2px rgba(59, 130, 246, .25); }
     button { cursor: pointer; background: #2563eb; border-color: #2563eb; }
     button.danger { background: #991b1b; border-color: #991b1b; }
     button.ghost { background: #2c2c30; border-color: #444; }
     .row { display: flex; gap: .5rem; margin-bottom: .5rem; align-items: center; }
     .row input { flex: 1; }
-    .opt { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin: .4rem 0; }
-    .opt button { flex: 1; text-align: left; background: #262629; border-color: #3f3f46; }
-    .opt button:hover { border-color: #60a5fa; }
+    .create-actions .submit-btn { margin-left: auto; }
+    .opt { font-family: monospace; font-size: 1.2rem; font-weight: bold; display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin: .4rem 0; }
+    .opt button.vote-btn { position: relative; overflow: hidden; flex: 1; text-align: left; background: #262629; border-color: #3f3f46; }
+    .opt button.vote-btn:hover:not(:disabled) { border-color: #60a5fa; }
+    .opt button.vote-btn.mine { border-color: #4b83c8; background: #182942; }
+    .opt-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(59, 130, 246, .22); pointer-events: none; transition: width .25s ease; }
+    .opt button.vote-btn.mine .opt-bar { background: rgba(59, 130, 246, .45); }
+    .opt-label { position: relative; z-index: 1; }
+    .opt-stat { min-width: 7.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
     .title-wrap { display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
-    .poll-index { display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55);
- border-radius: 999px;padding: .18rem .58rem; }
+    .poll-index { display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55); border-radius: 999px; padding: .18rem .58rem; }
     .muted { color: #9ca3af; font-size: .9rem; }
     .err { color: #f87171; font-weight: 700; text-align: center; margin: .45rem 0; }
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
-	.site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
-	.site-logo { width: 64px; height: auto; border-radius: 10px; object-fit: contain; flex: 0 0 auto; }
-  .emoji-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .65rem; }
-  .emoji-btn { padding: .3rem .52rem; font-size: 1rem; line-height: 1.1; background: #23252b; border: 1px solid #3f444e; border-radius: 7px; }
-  .emoji-btn:hover { border-color: #7aa7d9; background: #2c313b; }
+    .site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
+    .site-logo { width: 64px; height: auto; border-radius: 5px; object-fit: contain; flex: 0 0 auto; }
+    .emoji-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .65rem; }
+    .emoji-btn { padding: .3rem .52rem; font-size: 1rem; line-height: 1.1; background: #23252b; border: 1px solid #3f444e; border-radius: 5px; }
+    .emoji-btn:hover { border-color: #7aa7d9; background: #2c313b; }
 
-	/* doladění designu */
-	body {
+    /* doladění designu */
+    body {
       font-family: system-ui, sans-serif;
       max-width: 1000px;
       min-height: 100dvh;
       margin: 0 auto;
       padding: 2rem 1rem;
-      background: linear-gradient(180deg, #000 0%, #1c1c1c 58%, #2b2b2b 100%);
+      background: linear-gradient(180deg, #000 0%, #141414 58%, #1f1f1f 100%);
       background-attachment: fixed;
       color: #eee;
     }
-    .card { background: #191a1e; border: 1px solid #2e3138; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    .card { background: #191a1e; border: 1px solid #2e3138; border-radius: 5px; padding: 1rem; margin-bottom: 1rem; }
     .card.create-card { background: #141c26; border-color: #273c57; box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .08); }
     input, button { font: inherit; padding: .55rem .75rem; border-radius: 7px; border: 1px solid #3c404a; background: #23252b; color: #fff; }
     input.user-input { background: #121a24; border-color: #3a6899; }
@@ -394,8 +399,8 @@ const indexHTML = `<!doctype html>
 </head>
 <body>
   <h1 class="site-title">
-  <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
-  Interní ankety HMC
+    <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
+    Interní ankety
   </h1>
   <form class="card create-card" id="createForm">
     <div class="row">
@@ -406,9 +411,9 @@ const indexHTML = `<!doctype html>
       <div class="row"><input placeholder="Odpověď 2" required></div>
     </div>
     <div class="emoji-bar" id="emojiBar" aria-label="rychlé vložení emojis"></div>
-    <div class="row">
+    <div class="row create-actions">
       <button type="button" class="ghost" id="addOpt">+ další odpověď (10 max)</button>
-      <button type="submit">Vytvořit anketu</button>
+      <button type="submit" class="submit-btn">Vytvořit anketu</button>
     </div>
     <div class="muted" id="msg"></div>
   </form>
@@ -489,7 +494,7 @@ const indexHTML = `<!doctype html>
       updateAddBtn();
     };
 
-	document.getElementById('createForm').onsubmit = async (e) => {
+    createForm.onsubmit = async (e) => {
       e.preventDefault();
       msg.textContent = '';
       let question = document.getElementById('question').value.trim();
@@ -590,13 +595,19 @@ const indexHTML = `<!doctype html>
         const opts = p.options.map(o => {
           const pct = total ? Math.round(o.votes * 100 / total) : 0;
           const isMine = myVote && myVote.option_id === o.id;
-          const style = isMine ? 'style="border-color:#2563eb;background:#1e3a8a"' : '';
+          const cls = 'vote-btn' + (isMine ? ' mine' : '');
           const disabled = myVote ? 'disabled' : '';
-          return '<div class="opt"><button ' + disabled + ' ' + style + ' onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' + esc(o.text) + '</button><span>' + o.votes + ' (' + pct + '%)</span></div>';
+          return '<div class="opt">' +
+            '<button ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
+              '<span class="opt-bar" style="width:' + pct + '%"></span>' +
+              '<span class="opt-label">' + esc(o.text) + '</span>' +
+            '</button>' +
+            '<span class="opt-stat">' + o.votes + ' (' + pct + '%)</span>' +
+          '</div>';
         }).join('');
 
         const votersHtml = voters.length
-          ? voters.map(v => esc(v.username) + ' (' + esc(optMap[v.option_id] || '') + ')').join(', ')
+          ? voters.map(v => '<b>' + esc(v.username) + '</b> (' + esc(optMap[v.option_id] || '') + ')').join(', ')
           : 'zatím nikdo';
 
         const statusHtml = myVote

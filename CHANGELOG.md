@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file via Gemini.
 
 - Poll counter badges (`1/5`) next to poll titles using `tabular-nums` styling.
 - Quick-insert emoji toolbar below poll creation fields that inserts emojis at the last cursor position (with UTF-16 offset handling).
-- Automatic author prefix (`username: `) on newly created polls when a username is available.
+- Automatic author prefix (`username:`) on newly created polls when a username is available.
 - Confirmation dialog before deleting a poll.
 
 ### Changed
