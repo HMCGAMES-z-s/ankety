@@ -862,7 +862,7 @@ const indexHTML = `<!doctype html>
           ? '<div class="muted" style="text-align:center">už jsi hlasoval jako <strong>' + esc(myVote.username) + '</strong></div>'
           : '';
 
-        const badgeNum = totalPolls + (totalPolls - idx);
+        const badgeNum = idx + 1;
 
         return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
           '<div class="head"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
