@@ -149,6 +149,7 @@ func main() {
 				ID:        randID(6),
 				Question:  q,
 				Options:   opts,
+				Voters:    []VoteEntry{},
 				CreatedAt: time.Now().UTC(),
 			}
 
@@ -306,7 +307,10 @@ const indexHTML = `<!doctype html>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
     .card { background: #1c1c1e; border: 1px solid #333; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    .card.create-card { background: #16202d; border-color: #2b4c7e; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .15); }
     input, button { font: inherit; padding: .55rem .75rem; border-radius: 7px; border: 1px solid #444; background: #262629; color: #fff; }
+    input.user-input { background: #172133; border-color: #3b82f6; }
+    input.user-input:focus { outline: none; border-color: #93c5fd; box-shadow: 0 0 0 2px rgba(59, 130, 246, .25); }
     button { cursor: pointer; background: #2563eb; border-color: #2563eb; }
     button.danger { background: #991b1b; border-color: #991b1b; }
     button.ghost { background: #2c2c30; border-color: #444; }
@@ -316,9 +320,34 @@ const indexHTML = `<!doctype html>
     .opt button { flex: 1; text-align: left; background: #262629; border-color: #3f3f46; }
     .opt button:hover { border-color: #60a5fa; }
     .head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+    .title-wrap { display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
+    .poll-index { display: inline-flex; align-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; color: #fde68a; background: rgba(180, 110, 10, .26); border: 1px solid rgba(245, 158, 11, .55);
+ border-radius: 999px;padding: .18rem .58rem; }
     .muted { color: #9ca3af; font-size: .9rem; }
     .err { color: #f87171; font-weight: 700; text-align: center; margin: .45rem 0; }
     .total { color: #9ca3af; font-size: .9rem; font-weight: 700; text-align: center; margin-top: .35rem; }
+	.site-title { display: flex; align-items: center; gap: .75rem; margin: 0 0 1.25rem; }
+	.site-logo { width: 64px; height: auto; border-radius: 10px; object-fit: contain; flex: 0 0 auto; }
+
+	/* doladění designu */
+	body {
+      font-family: system-ui, sans-serif;
+      max-width: 1000px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: 2rem 1rem;
+      background: linear-gradient(180deg, #000 0%, #1c1c1c 58%, #2b2b2b 100%);
+      background-attachment: fixed;
+      color: #eee;
+    }
+    .card { background: #191a1e; border: 1px solid #2e3138; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    .card.create-card { background: #141c26; border-color: #273c57; box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .08); }
+    input, button { font: inherit; padding: .55rem .75rem; border-radius: 7px; border: 1px solid #3c404a; background: #23252b; color: #fff; }
+    input.user-input { background: #121a24; border-color: #3a6899; }
+    input.user-input:focus { outline: none; border-color: #7aa7d9; box-shadow: 0 0 0 2px rgba(59, 130, 246, .18); }
+    button { cursor: pointer; background: #235390; border-color: #2b62a8; }
+    button.danger { background: #991b1b; border-color: #991b1b; }
+    button.ghost { background: #282b32; border-color: #3f444e; }
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -326,7 +355,7 @@ const indexHTML = `<!doctype html>
   <meta name="format-detection" content="email=no">
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="HMC GAMES: znovuzrozené legendární indie studio. Tvoříme hudbu a počítačové hry od roku 1989.">
-  <meta name="author" content="Fred Brooker">
+  <meta name="author" content="Fred Brooker & Google Gemini">
   <link rel="apple-touch-startup-image" href="https://hmcgames.com/img/logo.webp" type="image/webp">
   <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-152.webp" type="image/webp" sizes="152x152">
   <link rel="apple-touch-icon" href="https://hmcgames.com/img/favicon-167.webp" type="image/webp" sizes="167x167">
@@ -361,8 +390,11 @@ const indexHTML = `<!doctype html>
   <link rel="icon" href="https://hmcgames.com/img/favicon-320.webp" type="image/webp" sizes="320x320">
 </head>
 <body>
-  <h1>Interní ankety HMC</h1>
-  <form class="card" id="createForm">
+  <h1 class="site-title">
+  <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
+  Interní ankety HMC
+  </h1>
+  <form class="card create-card" id="createForm">
     <div class="row">
       <input id="question" placeholder="Tvoje otázka ..." required>
     </div>
@@ -397,7 +429,7 @@ const indexHTML = `<!doctype html>
         if (clean) localStorage.setItem(USER_KEY, clean);
         else localStorage.removeItem(USER_KEY);
       } catch {}
-    }	
+    }
 
     function updateAddBtn() {
       addOpt.disabled = optionsList.children.length >= 10;
@@ -414,11 +446,24 @@ const indexHTML = `<!doctype html>
       updateAddBtn();
     };
 
-    document.getElementById('createForm').onsubmit = async (e) => {
+	document.getElementById('createForm').onsubmit = async (e) => {
       e.preventDefault();
       msg.textContent = '';
-      const question = document.getElementById('question').value.trim();
+      let question = document.getElementById('question').value.trim();
       const options = [...optionsList.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+
+      const activeUserInput = document.activeElement && document.activeElement.id?.startsWith('user-')
+        ? document.activeElement
+        : document.querySelector('input[id^="user-"]');
+      const author = ((activeUserInput ? activeUserInput.value : '') || getSavedUsername()).trim();
+
+      if (author && question) {
+        const prefix = author + ': ';
+        if (!question.toLowerCase().startsWith(prefix.toLowerCase())) {
+          question = prefix + question;
+        }
+      }
+
       const res = await fetch('/api/polls', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -432,17 +477,13 @@ const indexHTML = `<!doctype html>
       loadPolls();
     };
 
-  async function vote(pollId, optionId) {
+    async function vote(pollId, optionId) {
       const input = document.getElementById('user-' + pollId);
       const errEl = document.getElementById('err-' + pollId);
       const username = (input ? input.value : '').trim();
       errEl.textContent = '';
 
-      if (!username || [...username].length > 12) {
-        errEl.textContent = 'zadej username (3–12 znaků)';
-        return;
-      }
-      if (!username || [...username].length < 3) {
+      if (!username || [...username].length < 3 || [...username].length > 12) {
         errEl.textContent = 'zadej username (3–12 znaků)';
         return;
       }
@@ -463,6 +504,9 @@ const indexHTML = `<!doctype html>
     }
 
     async function delPoll(pollId) {
+      const poll = lastPolls.find(p => p.id === pollId);
+      const label = poll ? '"' + poll.question + '"' : 'tuto anketu';
+      if (!confirm('Opravdu smazat anketu ' + label + '?')) return;
       await fetch('/api/polls/' + pollId, { method: 'DELETE' });
       loadPolls();
     }
@@ -471,7 +515,7 @@ const indexHTML = `<!doctype html>
       return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-let lastPolls = [];
+    let lastPolls = [];
 
     function syncUserInputs(value, exceptId) {
       document.querySelectorAll('input[id^="user-"]').forEach(inp => {
@@ -490,8 +534,9 @@ let lastPolls = [];
 
       const savedUser = getSavedUsername().toLowerCase();
       const root = document.getElementById('polls');
+      const totalPolls = polls.length;
 
-      root.innerHTML = polls.map(p => {
+      root.innerHTML = polls.map((p, idx) => {
         const total = p.options.reduce((a, b) => a + b.votes, 0);
         const optMap = Object.fromEntries(p.options.map(o => [o.id, o.text]));
         const voters = p.voters || [];
@@ -516,8 +561,8 @@ let lastPolls = [];
           : '';
 
         return '<div class="card">' +
-          '<div class="head"><strong>' + esc(p.question) + '</strong><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
-          '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
+          '<div class="head"><div class="title-wrap"><span class="poll-index">' + (idx + 1) + '/' + totalPolls + '</span><strong>' + esc(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
           statusHtml +
           '<div class="err" id="err-' + p.id + '"></div>' +
