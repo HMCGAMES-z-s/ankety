@@ -49,6 +49,6 @@ stop:
 deploy:
 	@printf "${B}${GREEN}Deploying to server ...${R}\n\n"
 	@rsync -ahz --progress --delay-updates \
-	  .env main.go Dockerfile docker-compose.yml \
+	  .env main.go Dockerfile docker-compose.yml Makefile CHANGELOG.md \
 	  "$(USER)@$(HOST):$(DEST)/" | grep -E -v '/$$'
 	@ssh -t -o IdentitiesOnly=yes "$(USER)@$(HOST)" "cd '$(DEST)' && make build"
