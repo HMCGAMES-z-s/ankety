@@ -2,6 +2,10 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
+## [2026-12-23]
+
+- Crossdomain logout.
+
 ## [2026-12-19]
 
 ### Added
