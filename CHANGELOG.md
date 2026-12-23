@@ -4,7 +4,11 @@
 
 ## [2026-12-23]
 
-- Crossdomain logout.
+- Added HMAC-SHA256 signed cookie (`hmcg_anketa`) auth middleware with redirect loop to `ankety.hmcgames.com`.
+- Added `401 Unauthorized` JSON response for `/api/*` routes and frontend auth redirect handler.
+- Added `DEV_MODE` env flag to bypass auth locally.
+- Embedded `hmcg_secret` in Docker image with proper non-root ownership (`65534:65534`).
+- Added cross-domain logout link to footer.
 
 ## [2026-12-19]
 

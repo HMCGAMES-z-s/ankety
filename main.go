@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +80,103 @@ func newStore(path string) (*Store, error) {
 		s.Polls = []Poll{}
 	}
 	return s, nil
+}
+
+type contextKey string
+
+const emailContextKey contextKey = "anketa_email"
+
+// loadSecret načte tajný klíč ze souboru a ořízne whitespace (stejně jako trim() v PHP)
+func loadSecret(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// emailFromCtx vytáhne ověřený e-mail z request contextu
+func emailFromCtx(r *http.Request) string {
+	if v, ok := r.Context().Value(emailContextKey).(string); ok && v != "" {
+		return v
+	}
+	return "-"
+}
+
+// verifyAnketaCookie ověří formát a HMAC-SHA256 podpis cookie.
+// Při úspěchu vrací dekódovaný email a true.
+func verifyAnketaCookie(rawVal, secret string) (string, bool) {
+	if secret == "" || rawVal == "" {
+		return "", false
+	}
+
+	// PHP setcookie() automaticky URL-enkóduje znaky jako '@', takže Go dostane '%40'
+	val, err := url.QueryUnescape(rawVal)
+	if err != nil {
+		return "", false
+	}
+
+	// Kontrola prefixu a rozdělení na přesně 3 části: hmcg_anketa - email - hash
+	parts := strings.Split(val, "-")
+	if len(parts) != 3 || parts[0] != "hmcg_anketa" {
+		return "", false
+	}
+
+	email := parts[1]
+	sigFromCookie := parts[2]
+	if email == "" || len(sigFromCookie) != 64 {
+		return "", false
+	}
+
+	// Výpočet očekávaného HMAC-SHA256
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(email))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+
+	// Bezpečné porovnání v konstantním čase (ekvivalent hash_equals v PHP)
+	if !hmac.Equal([]byte(expectedSig), []byte(sigFromCookie)) {
+		return "", false
+	}
+
+	return email, true
+}
+
+// AnketaAuthMiddleware zkontroluje cookie a při neúspěchu přesměruje na ankety.hmcgames.com
+// (pro /api/ vrací 401 JSON, aby se nerozbilo fetch() kvůli CORS)
+func AnketaAuthMiddleware(secret string, devMode bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if devMode {
+			ctx := context.WithValue(r.Context(), emailContextKey, "dev@localhost")
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+
+		deny := func() {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{
+					"error":    "neautorizováno",
+					"redirect": "https://ankety.hmcgames.com",
+				})
+				return
+			}
+			http.Redirect(w, r, "https://ankety.hmcgames.com", http.StatusFound)
+		}
+
+		cookie, err := r.Cookie("hmcg_anketa")
+		if err != nil {
+			deny()
+			return
+		}
+
+		email, ok := verifyAnketaCookie(cookie.Value, secret)
+		if !ok {
+			deny()
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), emailContextKey, email)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func (s *Store) saveLocked() error {
@@ -214,7 +315,21 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func main() {
 	addr := envOr("ADDR", ":8080")
 	dataFile := envOr("DATA_FILE", "/data/polls.json")
+	secretFile := envOr("SECRET_FILE", "hmcg_secret")
 	trustedProxies := envOr("TRUSTED_PROXIES", "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+
+	devMode := envOr("DEV_MODE", "") == "1" || envOr("DEV_MODE", "") == "true"
+	secret := envOr("HMCG_SECRET", "")
+
+	if devMode {
+		log.Println("WARNING: DEV_MODE enabled, auth middleware bypassed")
+	} else if secret == "" {
+		var err error
+		secret, err = loadSecret(secretFile)
+		if err != nil || secret == "" {
+			log.Fatalf("secret init failed (HMCG_SECRET env empty and %s unreadable): %v", secretFile, err)
+		}
+	}
 
 	store, err := newStore(dataFile)
 	if err != nil {
@@ -242,18 +357,19 @@ func main() {
 			writeJSON(w, http.StatusOK, store.Polls)
 
 		case http.MethodPost:
+			actor := emailFromCtx(r)
 			var req struct {
 				Question string   `json:"question"`
 				Options  []string `json:"options"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:invalid_json")
+				store.appendLog(r, http.StatusBadRequest, actor, "create_poll:invalid_json")
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
 				return
 			}
 			q := strings.TrimSpace(req.Question)
 			if utf8.RuneCountInString(q) < 10 {
-				store.appendLog(r, http.StatusBadRequest, "-", "create_poll:question_too_short")
+				store.appendLog(r, http.StatusBadRequest, actor, "create_poll:question_too_short")
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "otázka musí mít alespoň 10 znaků"})
 				return
 			}
@@ -265,7 +381,7 @@ func main() {
 				}
 			}
 			if len(opts) < 2 || len(opts) > 10 {
-				store.appendLog(r, http.StatusBadRequest, "-", fmt.Sprintf("create_poll:invalid_options=%d", len(opts)))
+				store.appendLog(r, http.StatusBadRequest, actor, fmt.Sprintf("create_poll:invalid_options=%d", len(opts)))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "počet odpovědí musí být 2 až 10"})
 				return
 			}
@@ -283,11 +399,11 @@ func main() {
 			err := store.saveLocked()
 			store.mu.Unlock()
 			if err != nil {
-				store.appendLog(r, http.StatusInternalServerError, "-", "create_poll:save_error")
+				store.appendLog(r, http.StatusInternalServerError, actor, "create_poll:save_error")
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
 				return
 			}
-			store.appendLog(r, http.StatusCreated, "-", fmt.Sprintf("create_poll:id=%s:opts=%d", poll.ID, len(opts)))
+			store.appendLog(r, http.StatusCreated, actor, fmt.Sprintf("create_poll:id=%s:opts=%d", poll.ID, len(opts)))
 			writeJSON(w, http.StatusCreated, poll)
 
 		default:
@@ -312,6 +428,9 @@ func main() {
 			}
 			if runes := []rune(actor); len(runes) > 12 {
 				actor = string(runes[:12])
+			}
+			if actor == "" {
+				actor = emailFromCtx(r)
 			}
 
 			store.mu.Lock()
@@ -348,7 +467,7 @@ func main() {
 				Username string `json:"username"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				store.appendLog(r, http.StatusBadRequest, "-", fmt.Sprintf("vote:id=%s:invalid_json", pollID))
+				store.appendLog(r, http.StatusBadRequest, emailFromCtx(r), fmt.Sprintf("vote:id=%s:invalid_json", pollID))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
 				return
 			}
@@ -432,8 +551,8 @@ func main() {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 
-	log.Printf("listening on %s (data: %s, log: %s)", addr, dataFile, store.logPath)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Printf("listening on %s (data: %s, log: %s, secret: %s, devMode: %v)", addr, dataFile, store.logPath, secretFile, devMode)
+	log.Fatal(http.ListenAndServe(addr, AnketaAuthMiddleware(secret, devMode, mux)))
 }
 
 func envOr(k, def string) string {
@@ -508,7 +627,7 @@ const indexHTML = `<!doctype html>
     </a>
     <br>
     <br>
-    <a class="footer-link" href="https://ankety.hmcgames.com/logout" target="_blank" rel="noopener noreferrer">
+    <a class="footer-link" href="https://ankety.hmcgames.com/logout">
       🔑 <span style="text-decoration:underline;">Logout</span>
     </a>
   </footer>
@@ -526,6 +645,14 @@ const indexHTML = `<!doctype html>
     const scrollTopBtn = document.getElementById('scrollTopBtn');
     const reloadBannerBtn = document.getElementById('reloadBannerBtn');
     const brokenImgUrls = new Set();
+
+    function handleAuth(res) {
+      if (res.status === 401) {
+        window.location.href = 'https://ankety.hmcgames.com';
+        return false;
+      }
+      return true;
+    }
 
     function markBrokenImg(img) {
       if (!(img instanceof HTMLImageElement)) return;
@@ -771,6 +898,7 @@ const indexHTML = `<!doctype html>
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ question, options })
       });
+      if (!handleAuth(res)) return;
       const data = await res.json();
       if (!res.ok) { msg.textContent = data.error || 'Chyba!'; return; }
       e.target.reset();
@@ -811,6 +939,7 @@ const indexHTML = `<!doctype html>
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ option_id: optionId, username })
       });
+      if (!handleAuth(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         errEl.textContent = data.error || 'hlas se nepodařilo uložit';
@@ -832,7 +961,8 @@ const indexHTML = `<!doctype html>
       const actor = ((input ? input.value : '') || (activeInput ? activeInput.value : '') || getSavedUsername()).trim();
 
       const qs = actor ? '?user=' + encodeURIComponent(actor) : '';
-      await fetch('/api/polls/' + pollId + qs, { method: 'DELETE' });
+      const res = await fetch('/api/polls/' + pollId + qs, { method: 'DELETE' });
+      if (!handleAuth(res)) return;
       await loadPolls();
     }
 
@@ -1028,6 +1158,7 @@ const indexHTML = `<!doctype html>
 
     async function loadPolls() {
       const res = await fetch('/api/polls', { cache: 'no-store' });
+      if (!handleAuth(res)) return;
       const polls = await res.json();
       lastPolls = polls;
       dataSignature = computeSignature(polls);
@@ -1041,6 +1172,7 @@ const indexHTML = `<!doctype html>
       if (!createForm.hidden && activeEl && createForm.contains(activeEl)) return;
       try {
         const res = await fetch('/api/polls', { cache: 'no-store' });
+        if (!handleAuth(res)) return;
         if (!res.ok) return;
         const polls = await res.json();
         const sig = computeSignature(polls);
