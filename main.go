@@ -22,6 +22,10 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	GATEWAY_URL = "https://ankety.hmcgames.com"
+)
+
 type VoteEntry struct {
 	Username string    `json:"username"`
 	OptionID string    `json:"option_id"`
@@ -103,9 +107,9 @@ func emailFromCtx(r *http.Request) string {
 	return "-"
 }
 
-// verifyAnketaCookie ověří formát a HMAC-SHA256 podpis cookie.
+// verifySecurityCookie ověří formát a HMAC-SHA256 podpis cookie.
 // Při úspěchu vrací dekódovaný email a true.
-func verifyAnketaCookie(rawVal, secret string) (string, bool) {
+func verifySecurityCookie(rawVal, secret string) (string, bool) {
 	if secret == "" || rawVal == "" {
 		return "", false
 	}
@@ -128,12 +132,10 @@ func verifyAnketaCookie(rawVal, secret string) (string, bool) {
 		return "", false
 	}
 
-	// Výpočet očekávaného HMAC-SHA256
+	// HMAC-SHA256
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(email))
 	expectedSig := hex.EncodeToString(mac.Sum(nil))
-
-	// Bezpečné porovnání v konstantním čase (ekvivalent hash_equals v PHP)
 	if !hmac.Equal([]byte(expectedSig), []byte(sigFromCookie)) {
 		return "", false
 	}
@@ -155,11 +157,11 @@ func AnketaAuthMiddleware(secret string, devMode bool, next http.Handler) http.H
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{
 					"error":    "neautorizováno",
-					"redirect": "https://ankety.hmcgames.com",
+					"redirect": GATEWAY_URL,
 				})
 				return
 			}
-			http.Redirect(w, r, "https://ankety.hmcgames.com", http.StatusFound)
+			http.Redirect(w, r, GATEWAY_URL, http.StatusFound)
 		}
 
 		cookie, err := r.Cookie("hmcg_anketa")
@@ -168,7 +170,7 @@ func AnketaAuthMiddleware(secret string, devMode bool, next http.Handler) http.H
 			return
 		}
 
-		email, ok := verifyAnketaCookie(cookie.Value, secret)
+		email, ok := verifySecurityCookie(cookie.Value, secret)
 		if !ok {
 			deny()
 			return
