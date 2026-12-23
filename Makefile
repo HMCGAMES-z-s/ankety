@@ -28,11 +28,12 @@ endif
 all: help
 
 help:
-	@printf "${B}${GREEN}ANKETY Console${R}\n\n"
+	@printf "\n${B}${GREEN}ANKETY Console${R}\n\n"
 	@printf "  ${B}%-12s${R} %s\n" "build"    "build the app container locally"
 	@printf "  ${B}%-12s${R} %s\n" "start"    "start container"
 	@printf "  ${B}%-12s${R} %s\n" "stop"     "stop container"
 	@printf "  ${B}%-12s${R} %s\n" "deploy"   "rsync files to $(USER)@$(HOST):$(DEST) and build the app container remotely"
+	@printf "\n"
 
 build:
 	@mkdir -p data && chmod 777 data

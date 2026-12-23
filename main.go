@@ -506,6 +506,10 @@ const indexHTML = `<!doctype html>
       </svg>
       <span style="text-decoration:underline;">Changelog</span>
     </a>
+    &nbsp;&nbsp;
+    <a class="footer-link" href="https://ankety.hmcgames.com/logout" target="_blank" rel="noopener noreferrer">
+      <span style="text-decoration:underline;">Logout</span>
+    </a>
   </footer>
   <script>
     const USER_KEY = 'ankety_username';

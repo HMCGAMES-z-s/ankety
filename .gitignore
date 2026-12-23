@@ -15,3 +15,5 @@ Thumbs.db
 # Tajemství / lokální env, pokud je někdy přidáš
 .env
 .env.*
+
+hmcg_secret
