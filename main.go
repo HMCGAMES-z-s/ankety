@@ -24,7 +24,10 @@ import (
 )
 
 const (
+	DATA_FILE   = "/data/polls.json"
 	GATEWAY_URL = "https://ankety.hmcgames.com"
+	LOCAL_ADDR  = ":8080"
+	SECRET_FILE = "hmcg_secret"
 )
 
 type VoteEntry struct {
@@ -96,7 +99,7 @@ type contextKey string
 
 const emailContextKey contextKey = "anketa_email"
 
-// loadSecret načte tajný klíč ze souboru a ořízne whitespace (stejně jako trim() v PHP)
+// loadSecret - načte tajný klíč ze souboru a ořízne whitespace
 func loadSecret(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -105,7 +108,7 @@ func loadSecret(path string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// emailFromCtx vytáhne ověřený e-mail z request contextu
+// emailFromCtx - vytáhne ověřený e-mail z request contextu
 func emailFromCtx(r *http.Request) string {
 	if v, ok := r.Context().Value(emailContextKey).(string); ok && v != "" {
 		return v
@@ -113,7 +116,7 @@ func emailFromCtx(r *http.Request) string {
 	return "-"
 }
 
-// hashPin zahashuje PIN přes SHA-256 s pevnou solí, aby nebyl v JSONu v čitelné podobě
+// hashPin - zahashuje PIN přes SHA-256 s pevnou solí
 func hashPin(pin string) string {
 	sum := sha256.Sum256([]byte("ankety_pin_v1:" + pin))
 	return hex.EncodeToString(sum[:])
@@ -126,7 +129,7 @@ func verifySecurityCookie(rawVal, secret string) (string, bool) {
 		return "", false
 	}
 
-	// PHP setcookie() automaticky URL-enkóduje znaky jako '@', takže Go dostane '%40'
+	// PHP setcookie() URL-enkóduje znaky jako '@', nutné provést unescape
 	val, err := url.QueryUnescape(rawVal)
 	if err != nil {
 		return "", false
@@ -281,6 +284,7 @@ func clientIP(r *http.Request, trustedNets []netip.Prefix) string {
 func sanitizeLogField(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\t", " ")
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return "-"
@@ -327,9 +331,9 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func main() {
-	addr := envOr("ADDR", ":8080")
-	dataFile := envOr("DATA_FILE", "/data/polls.json")
-	secretFile := envOr("SECRET_FILE", "hmcg_secret")
+	addr := envOr("ADDR", LOCAL_ADDR)
+	dataFile := envOr("DATA_FILE", DATA_FILE)
+	secretFile := envOr("SECRET_FILE", SECRET_FILE)
 	trustedProxies := envOr("TRUSTED_PROXIES", "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
 
 	devMode := envOr("DEV_MODE", "") == "1" || envOr("DEV_MODE", "") == "true"
@@ -455,6 +459,7 @@ func main() {
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusOK, store.Polls)
 
+			// POST - create poll
 		case http.MethodPost:
 			actor := emailFromCtx(r)
 			var req struct {
@@ -522,16 +527,7 @@ func main() {
 
 		// DELETE /api/polls/{id}
 		if len(parts) == 1 && r.Method == http.MethodDelete {
-			actor := strings.TrimSpace(r.Header.Get("X-Username"))
-			if actor == "" {
-				actor = strings.TrimSpace(r.URL.Query().Get("user"))
-			}
-			if runes := []rune(actor); len(runes) > 12 {
-				actor = string(runes[:12])
-			}
-			if actor == "" {
-				actor = emailFromCtx(r)
-			}
+			actor := emailFromCtx(r)
 
 			store.mu.Lock()
 			idx := -1
@@ -1364,12 +1360,9 @@ const indexHTML = `<!doctype html>
     }
 
     function sanitizeVoterOptionLabel(text) {
-      let idx = 0;
       return String(text || '').replace(/(https:\/\/[^\s<>"']+)/g, (rawUrl) => {
-        idx += 1;
         const match = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
         const trailing = match ? match[2] : '';
-        //return 'URL' + idx + trailing;
         return 'URL' + trailing;
       });
     }
@@ -1393,7 +1386,7 @@ const indexHTML = `<!doctype html>
         const statusEl = document.getElementById('status-' + p.id);
         if (statusEl) {
           statusEl.innerHTML = myVote
-            ? '<div class="muted" style="text-align:center">už jsi hlasoval pod přezdívkou "<strong>' + esc(myVote.username) + '</strong>"</div>'
+            ? '<div class="muted" style="text-align:center">už jsi hlasoval pod přezdívkou "<b>' + esc(myVote.username) + '</b>"</div>'
             : '';
         }
       });
@@ -1437,12 +1430,12 @@ const indexHTML = `<!doctype html>
           : '—';
         const votersCount = voters.length ? ' [<b class="bigger">' + voters.length + '</b>]' : '';
         const statusHtml = myVote
-          ? '<div class="muted" style="text-align:center">už jsi hlasoval pod přezdívkou "<strong>' + esc(myVote.username) + '</strong>"</div>'
+          ? '<div class="muted" style="text-align:center">už jsi hlasoval pod přezdívkou "<b>' + esc(myVote.username) + '</b>"</div>'
           : '';
         const badgeNum = idx + 1;
 
         return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
-          '<div class="head noselect notap"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="head noselect notap"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><b>' + formatRichText(p.question) + '</b></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="user-row">' +
             '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvoje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
             '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +
