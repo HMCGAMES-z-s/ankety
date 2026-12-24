@@ -795,7 +795,7 @@ const indexHTML = `<!doctype html>
     <span class="user-email nowrap noselect" title="Přihlášený uživatel">__USER_EMAIL__</span>
   </h1>
   <div class="muted help-note" style="margin:-.4rem 0 1rem;font-size:.82rem;line-height:1.45">
-    Anketu založíš i smažeš anonymně (jsme přece demokraté, smazat ji může opravdu každý!). Hlasuj v klidu pod vymyšlenou přezdívkou — a zamkni si ji PINem, ať ti ji nikdo nešlohne. Text otázky i odpovědí může obsahovat odkazy - obecné nebo na obrázky a videa. Pokud máš rozstřelený ego, tak počet přezdívek není omezen. Zapomenutý PIN umí ručně zrušit jenom Fred, tak bacha!
+    Anketu založíš i smažeš anonymně (jsme přece demokraté, smazat ji může opravdu každý!). Hlasuj v klidu pod vymyšlenou přezdívkou — a zamkni si ji PINem, ať ti ji nikdo nešlohne. Text otázky i odpovědí může obsahovat odkazy - obecné nebo na obrázky a videa - neboj se toho, HMC je v tomto jedinečné, RICH HTML! Pokud máš rozstřelený ego, tak počet přezdívek není omezen. Zapomenutý PIN umí ručně zrušit jenom Fred, tak bacha!
   </div>
   <div class="create-launcher">
     <button type="button" class="noselect" id="toggleCreateBtn" aria-expanded="false" aria-controls="createForm"><b>+</b> Vytvoř novou anketu</button>
