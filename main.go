@@ -53,7 +53,8 @@ type Store struct {
 	logPath     string
 	logMu       sync.Mutex
 	trustedNets []netip.Prefix
-	Polls       []Poll `json:"polls"`
+	Polls       []Poll            `json:"polls"`
+	Pins        map[string]string `json:"pins,omitempty"`
 }
 
 func newStore(path string) (*Store, error) {
@@ -65,6 +66,7 @@ func newStore(path string) (*Store, error) {
 		path:    path,
 		logPath: filepath.Join(dir, "access.log"),
 		Polls:   []Poll{},
+		Pins:    map[string]string{},
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -83,6 +85,9 @@ func newStore(path string) (*Store, error) {
 	}
 	if s.Polls == nil {
 		s.Polls = []Poll{}
+	}
+	if s.Pins == nil {
+		s.Pins = map[string]string{}
 	}
 	return s, nil
 }
@@ -106,6 +111,12 @@ func emailFromCtx(r *http.Request) string {
 		return v
 	}
 	return "-"
+}
+
+// hashPin zahashuje PIN přes SHA-256 s pevnou solí, aby nebyl v JSONu v čitelné podobě
+func hashPin(pin string) string {
+	sum := sha256.Sum256([]byte("ankety_pin_v1:" + pin))
+	return hex.EncodeToString(sum[:])
 }
 
 // verifySecurityCookie ověří formát a HMAC-SHA256 podpis cookie.
@@ -357,6 +368,84 @@ func main() {
 		_, _ = fmt.Fprint(w, page)
 	})
 
+	// endpoint /api/pin
+	mux.HandleFunc("/api/pin", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Username string `json:"username"`
+			Pin      string `json:"pin"`
+			NewPin   string `json:"new_pin"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
+			return
+		}
+
+		username := strings.TrimSpace(req.Username)
+		if strings.ContainsAny(username, " \t\r\n") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username nesmí obsahovat mezery"})
+			return
+		}
+		runeLen := utf8.RuneCountInString(username)
+		if runeLen < 3 || runeLen > 12 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username musí mít 3–12 znaků"})
+			return
+		}
+
+		pin := strings.TrimSpace(req.Pin)
+		if pin == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "zadej PIN"})
+			return
+		}
+
+		normUser := strings.ToLower(username)
+
+		store.mu.Lock()
+		existingHash, hasPin := store.Pins[normUser]
+
+		if !hasPin {
+			store.Pins[normUser] = hashPin(pin)
+			err := store.saveLocked()
+			store.mu.Unlock()
+			if err != nil {
+				store.appendLog(r, http.StatusInternalServerError, username, "pin_create:save_error")
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
+				return
+			}
+			store.appendLog(r, http.StatusOK, username, "pin_created")
+			writeJSON(w, http.StatusOK, map[string]string{"status": "created"})
+			return
+		}
+
+		if existingHash != hashPin(pin) {
+			store.mu.Unlock()
+			store.appendLog(r, http.StatusForbidden, username, "pin_check:invalid")
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Špatný PIN pro tuto přezdívku!"})
+			return
+		}
+
+		newPin := strings.TrimSpace(req.NewPin)
+		if newPin == "" {
+			store.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]string{"status": "exists"})
+			return
+		}
+
+		store.Pins[normUser] = hashPin(newPin)
+		err := store.saveLocked()
+		store.mu.Unlock()
+		if err != nil {
+			store.appendLog(r, http.StatusInternalServerError, username, "pin_update:save_error")
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
+			return
+		}
+		store.appendLog(r, http.StatusOK, username, "pin_updated")
+		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+	})
+
 	// endpoint /api/polls
 	mux.HandleFunc("/api/polls", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -476,13 +565,21 @@ func main() {
 			var req struct {
 				OptionID string `json:"option_id"`
 				Username string `json:"username"`
+				Pin      string `json:"pin"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				store.appendLog(r, http.StatusBadRequest, emailFromCtx(r), fmt.Sprintf("vote:id=%s:invalid_json", pollID))
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "neplatný JSON"})
 				return
 			}
+
 			username := strings.TrimSpace(req.Username)
+			pin := strings.TrimSpace(req.Pin)
+			if strings.ContainsAny(username, " \t\r\n") {
+				store.appendLog(r, http.StatusBadRequest, username, fmt.Sprintf("vote:id=%s:space_in_username", pollID))
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username nesmí obsahovat mezery"})
+				return
+			}
 			runeLen := utf8.RuneCountInString(username)
 			if req.OptionID == "" || runeLen < 3 || runeLen > 12 {
 				store.appendLog(r, http.StatusBadRequest, username, fmt.Sprintf("vote:id=%s:invalid_input", pollID))
@@ -493,6 +590,15 @@ func main() {
 			normUser := strings.ToLower(username)
 
 			store.mu.Lock()
+			if existingHash, hasPin := store.Pins[normUser]; hasPin {
+				if pin == "" || hashPin(pin) != existingHash {
+					store.mu.Unlock()
+					store.appendLog(r, http.StatusForbidden, username, fmt.Sprintf("vote:id=%s:invalid_pin", pollID))
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "Špatný nebo chybějící PIN pro tuto přezdívku!"})
+					return
+				}
+			}
+
 			var updated *Poll
 			var foundPoll bool
 			var alreadyVoted bool
@@ -584,6 +690,13 @@ const indexHTML = `<!doctype html>
   img.site-logo.is-broken{visibility:hidden}
   .user-email{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem;font-weight:500;color:#93c5fd;background:rgba(30,58,138,.3);border:1px solid rgba(96,165,250,.35);border-radius:999px;padding:.3rem .75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
   @media (max-width:560px){.user-email{font-size:.75rem;padding:.25rem .55rem;max-width:52%}}
+  .user-row{display:flex;gap:.45rem;margin:.6rem 0 .5rem;align-items:center}
+  .user-row .user-input{flex:1;min-width:0}
+  .user-row .pin-input{width:7.5rem;flex:0 0 auto;font-family:monospace;background:#121a24;border-color:#3a6899}
+  .user-row .pin-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
+  .user-row .pin-save-btn{flex:0 0 auto;padding:.55rem .7rem;line-height:1;background:#1e3a5f;border-color:#3b82f6}
+  .user-row .pin-save-btn:hover{background:#235390;border-color:#93c5fd}
+  @media (max-width:480px){.user-row .pin-input{width:5.5rem}}
   .site-footer{opacity:0;transform:translateY(8px);transition:opacity .45s ease .8s,transform .45s ease .8s}
   .site-footer.is-ready{opacity:1;transform:translateY(0)}
   @media (prefers-reduced-motion:reduce){.site-footer{opacity:1;transform:none;transition:none}}
@@ -607,7 +720,6 @@ const indexHTML = `<!doctype html>
 </head>
 <body>
   <button type="button" class="reload-banner-btn noselect notap" id="reloadBannerBtn" aria-label="načíst znovu">↻ načíst znovu</button>
-  <a style="text-decoration:none!important;font-color:#fff!important;" href="/">
   <h1 class="site-title noselect">
     <a href="/" class="site-brand notap">
       <span>Ankety</span>
@@ -615,7 +727,6 @@ const indexHTML = `<!doctype html>
     </a>
     <span class="user-email nowrap noselect" title="Přihlášený uživatel">__USER_EMAIL__</span>
   </h1>
-  </a>
   <div class="create-launcher">
     <button type="button" class="noselect" id="toggleCreateBtn" aria-expanded="false" aria-controls="createForm"><b>+</b> Vytvořit anketu</button>
   </div>
@@ -654,7 +765,7 @@ const indexHTML = `<!doctype html>
   </footer>
   <script>
     const USER_KEY = 'ankety_username';
-
+    const PIN_KEY = 'ankety_pin';
     const optionsList = document.getElementById('optionsList');
     const addOpt = document.getElementById('addOpt');
     const msg = document.getElementById('msg');
@@ -666,6 +777,26 @@ const indexHTML = `<!doctype html>
     const scrollTopBtn = document.getElementById('scrollTopBtn');
     const reloadBannerBtn = document.getElementById('reloadBannerBtn');
     const brokenImgUrls = new Set();
+
+    function sanitizeUsername(val) {
+      return [...(val || '').replace(/\s+/g, '').trim()].slice(0, 12).join('');
+    }
+
+    function getSavedUsername() {
+      try {
+        return sanitizeUsername(localStorage.getItem(USER_KEY) || '');
+      } catch {
+        return '';
+      }
+    }
+
+    function saveUsername(val) {
+      try {
+        const clean = sanitizeUsername(val);
+        if (clean) localStorage.setItem(USER_KEY, clean);
+        else localStorage.removeItem(USER_KEY);
+      } catch {}
+    }
 
     function handleAuth(res) {
       if (res.status === 401) {
@@ -856,20 +987,101 @@ const indexHTML = `<!doctype html>
 
     renderEmojiBar();
 
-    function getSavedUsername() {
+    function getSavedPin() {
       try {
-        return [...(localStorage.getItem(USER_KEY) || '').trim()].slice(0, 12).join('');
+        return (localStorage.getItem(PIN_KEY) || '').trim();
       } catch {
         return '';
       }
     }
 
-    function saveUsername(val) {
+    function savePinLocal(val) {
       try {
-        const clean = [...val.trim()].slice(0, 12).join('');
-        if (clean) localStorage.setItem(USER_KEY, clean);
-        else localStorage.removeItem(USER_KEY);
+        const clean = val.trim();
+        if (clean) localStorage.setItem(PIN_KEY, clean);
+        else localStorage.removeItem(PIN_KEY);
       } catch {}
+    }
+
+    function syncPinInputs(value, exceptId) {
+      document.querySelectorAll('input[id^="pin-"]').forEach(inp => {
+        if (inp.id !== exceptId && inp.value !== value) {
+          inp.value = value;
+        }
+      });
+    }
+
+    function onPinInput(inputEl) {
+      const clean = inputEl.value.trim();
+      if (inputEl.value !== clean) {
+        inputEl.value = clean;
+      }
+      savePinLocal(clean);
+      syncPinInputs(clean, inputEl.id);
+    }
+
+    async function savePin(pollId) {
+      const userEl = document.getElementById('user-' + pollId);
+      const pinEl = document.getElementById('pin-' + pollId);
+      const errEl = document.getElementById('err-' + pollId);
+      const username = (userEl ? userEl.value : '').trim();
+      const pin = (pinEl ? pinEl.value : '').trim();
+      if (errEl) errEl.textContent = '';
+
+      if (!username || [...username].length < 3 || [...username].length > 12) {
+        if (errEl) errEl.textContent = 'zadej username (3–12 znaků)';
+        return;
+      }
+      if (!pin) {
+        if (errEl) errEl.textContent = 'zadej PIN';
+        return;
+      }
+
+      saveUsername(username);
+      savePinLocal(pin);
+      syncUserInputs(username, userEl ? userEl.id : '');
+      syncPinInputs(pin, pinEl ? pinEl.id : '');
+
+      const res = await fetch('/api/pin', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ username, pin })
+      });
+      if (!handleAuth(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (errEl) errEl.textContent = data.error || 'PIN se nepodařilo uložit';
+        return;
+      }
+
+      if (data.status === 'created') {
+        alert('PIN pro username "' + username + '" je uložen!');
+        return;
+      }
+
+      if (data.status === 'exists') {
+        const newPin = prompt('Zadej nový PIN');
+        if (newPin === null) return;
+        const cleanNew = newPin.trim();
+        if (!cleanNew) {
+          if (errEl) errEl.textContent = 'nový PIN nesmí být prázdný';
+          return;
+        }
+        const res2 = await fetch('/api/pin', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ username, pin, new_pin: cleanNew })
+        });
+        if (!handleAuth(res2)) return;
+        const data2 = await res2.json().catch(() => ({}));
+        if (!res2.ok) {
+          if (errEl) errEl.textContent = data2.error || 'změna PINu se nepodařila';
+          return;
+        }
+        savePinLocal(cleanNew);
+        syncPinInputs(cleanNew, '');
+        alert('Nový PIN pro username "' + username + '" je uložen!');
+      }
     }
 
     function updateAddBtn() {
@@ -949,8 +1161,10 @@ const indexHTML = `<!doctype html>
 
     async function vote(pollId, optionId) {
       const input = document.getElementById('user-' + pollId);
+      const pinInput = document.getElementById('pin-' + pollId);
       const errEl = document.getElementById('err-' + pollId);
       const username = (input ? input.value : '').trim();
+      const pin = (pinInput ? pinInput.value : '').trim();
       errEl.textContent = '';
 
       if (!username || [...username].length < 3 || [...username].length > 12) {
@@ -959,11 +1173,12 @@ const indexHTML = `<!doctype html>
       }
 
       saveUsername(username);
+      if (pin) savePinLocal(pin);
 
       const res = await fetch('/api/polls/' + pollId + '/vote', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ option_id: optionId, username })
+        body: JSON.stringify({ option_id: optionId, username, pin })
       });
       if (!handleAuth(res)) return;
       const data = await res.json().catch(() => ({}));
@@ -976,16 +1191,13 @@ const indexHTML = `<!doctype html>
     }
 
     async function delPoll(pollId) {
-      const poll = lastPolls.find(p => p.id === pollId);
-      const label = poll ? '"' + poll.question + '"' : 'tuto anketu';
-      if (!confirm('Opravdu smazat tuto anketu?')) return;
+      if (!confirm('Opravdu chceš smazat tuto anketu?')) return;
 
       const input = document.getElementById('user-' + pollId);
       const activeInput = document.activeElement && document.activeElement.id?.startsWith('user-')
         ? document.activeElement
         : null;
       const actor = ((input ? input.value : '') || (activeInput ? activeInput.value : '') || getSavedUsername()).trim();
-
       const qs = actor ? '?user=' + encodeURIComponent(actor) : '';
       const res = await fetch('/api/polls/' + pollId + qs, { method: 'DELETE' });
       if (!handleAuth(res)) return;
@@ -1107,10 +1319,10 @@ const indexHTML = `<!doctype html>
     }
 
     function renderPolls(polls) {
-      const currentInput = document.activeElement && document.activeElement.id?.startsWith('user-')
+      const currentInput = document.activeElement && (document.activeElement.id?.startsWith('user-') || document.activeElement.id?.startsWith('pin-'))
         ? document.activeElement
         : null;
-      const activePollId = currentInput ? currentInput.id.replace('user-', '') : null;
+      const activeInputId = currentInput ? currentInput.id : null;
       const caretPos = currentInput ? currentInput.selectionStart : null;
 
       const savedUser = getSavedUsername().toLowerCase();
@@ -1151,7 +1363,11 @@ const indexHTML = `<!doctype html>
 
         return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
           '<div class="head noselect notap"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
-          '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
+          '<div class="user-row">' +
+            '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvoje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
+            '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +
+            '<button type="button" class="pin-save-btn noselect notap" title="Uložit / změnit PIN" aria-label="Uložit PIN" onclick="savePin(\'' + p.id + '\')">💾</button>' +
+          '</div>' +
           opts +
           '<div id="status-' + p.id + '">' + statusHtml + '</div>' +
           '<div class="err noselect notap" id="err-' + p.id + '"></div>' +
@@ -1168,8 +1384,8 @@ const indexHTML = `<!doctype html>
         requestAnimationFrame(() => triggerVoteFlash(flashId));
       }
 
-      if (activePollId) {
-        const restored = document.getElementById('user-' + activePollId);
+      if (activeInputId) {
+        const restored = document.getElementById(activeInputId);
         if (restored) {
           restored.focus();
           if (caretPos !== null) restored.setSelectionRange(caretPos, caretPos);
@@ -1178,8 +1394,12 @@ const indexHTML = `<!doctype html>
     }
 
     function onUserInput(inputEl) {
-      saveUsername(inputEl.value);
-      syncUserInputs(inputEl.value, inputEl.id);
+      const clean = sanitizeUsername(inputEl.value);
+      if (inputEl.value !== clean) {
+        inputEl.value = clean;
+      }
+      saveUsername(clean);
+      syncUserInputs(clean, inputEl.id);
       updatePollVoteStates(lastPolls);
     }
 

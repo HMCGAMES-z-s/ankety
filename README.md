@@ -8,6 +8,7 @@ Autentizaci zajišťuje nadřazená gateway ve Fredově Tesseract LASAGNA přes 
 
 - Vytváření anket (otázka + 2–10 odpovědí) a jejich mazání.
 - Hlasování pod zvoleným `username` (uložené v `localStorage`, včetně zvýraznění vlastního hlasu).
+- Podpora bezpečnostního PINu a jeho změny.
 - Ochrana proti duplicitnímu hlasování stejného uživatele v jedné anketě (kontrola na backendu).
 - Přehled hlasujících včetně zvolené odpovědi pod každou anketou (uživatelé mohou hlasovat i anonymně pod vymyšlenou přezdívkou).
 - Atomický zápis do JSONu přes dočasný soubor (`polls.json.tmp` → `polls.json`).

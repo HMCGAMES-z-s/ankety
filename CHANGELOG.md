@@ -5,6 +5,9 @@
 ## [2026-12-24]
 
 - Displayed the logged-in user's email from the HMAC cookie in the header.
+- Added optional security PIN protection for usernames (stored hashed), with support for setting and changing the PIN.
+- Disallowed spaces in usernames and trimmed whitespace on both usernames and PINs.
+- Added a confirmation dialog before creating a new poll.
 - Refined poll reveal animations on page load and scroll.
 - Minor UI improvements.
 
