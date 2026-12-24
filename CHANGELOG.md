@@ -2,13 +2,19 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
+## [2026-12-24]
+
+- Displayed the logged-in user's email from the HMAC cookie in the header.
+- Refined poll reveal animations on page load and scroll.
+- Minor UI improvements.
+
 ## [2026-12-23]
 
-- Added HMAC-SHA256 signed cookie (`hmcg_anketa`) auth middleware with redirect loop to `ankety.hmcgames.com`.
+- Added HMAC-SHA256 signed cookie (`hmcg_anketa`) auth middleware with redirect loop to `ankety.hmcgames.com` OAuth 2.0 gateway.
 - Added `401 Unauthorized` JSON response for `/api/*` routes and frontend auth redirect handler.
 - Added `DEV_MODE` env flag to bypass auth locally.
 - Embedded `hmcg_secret` in Docker image with proper non-root ownership (`65534:65534`).
-- Added cross-domain logout link to footer.
+- Added cross-domain logout link to the footer.
 
 ## [2026-12-19]
 

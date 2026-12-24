@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net"
 	"net/http"
@@ -341,15 +342,22 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// endpoint /
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
+		email := emailFromCtx(r)
+		if email == "-" {
+			email = ""
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = fmt.Fprint(w, indexHTML)
+		page := strings.Replace(indexHTML, "__USER_EMAIL__", html.EscapeString(email), 1)
+		_, _ = fmt.Fprint(w, page)
 	})
 
+	// endpoint /api/polls
 	mux.HandleFunc("/api/polls", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -413,6 +421,7 @@ func main() {
 		}
 	})
 
+	// endpoint /api/polls/
 	mux.HandleFunc("/api/polls/", func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/api/polls/")
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
@@ -573,10 +582,13 @@ const indexHTML = `<!doctype html>
   <style>@view-transition{navigation:auto;animation-duration:50ms;}body{font-family:system-ui,sans-serif;max-width:1000px;min-height:100dvh;margin:0 auto;padding:2rem 1rem;background:linear-gradient(180deg,#000 0%,#141414 58%,#1f1f1f 100%) fixed;color:#eee}
   img.q-thumb.is-broken{display:none}
   img.site-logo.is-broken{visibility:hidden}
+  .user-email{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem;font-weight:500;color:#93c5fd;background:rgba(30,58,138,.3);border:1px solid rgba(96,165,250,.35);border-radius:999px;padding:.3rem .75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+  @media (max-width:560px){.user-email{font-size:.75rem;padding:.25rem .55rem;max-width:52%}}
   .site-footer{opacity:0;transform:translateY(8px);transition:opacity .45s ease .8s,transform .45s ease .8s}
   .site-footer.is-ready{opacity:1;transform:translateY(0)}
   @media (prefers-reduced-motion:reduce){.site-footer{opacity:1;transform:none;transition:none}}
-  .card{background:#191a1e;border:1px solid #2e3138;border-radius:5px;padding:1rem;margin-bottom:1rem}.card.create-card{background:#141c26;border-color:#273c57;box-shadow:inset 0 0 0 1px rgba(148,163,184,.08)}.create-launcher{display:flex;justify-content:flex-start;margin-bottom:1rem}.card.poll-card{opacity:0;transform:translateY(50px);transition:opacity .45s ease,transform .45s ease}.card.poll-card.is-visible{opacity:1;transform:translateY(0)}.card.vote-flash{position:relative}.card.vote-flash::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;background:linear-gradient(115deg,transparent 20%,rgba(147,197,253,.95) 50%,transparent 80%) border-box;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;background-size:260% 260%;animation:borderSweep 1s ease-out forwards}@keyframes borderSweep{0%{background-position:130% 0%;opacity:1}85%{opacity:1}100%{background-position:-30% 100%;opacity:0}}input,button{font:inherit;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff}input.user-input{font-family:monospace;background:#121a24;border-color:#3a6899}input.user-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}button{cursor:pointer;background:#235390;border-color:#2b62a8}button.danger{background:#991b1b;border-color:#991b1b}button.ghost{background:#282b32;border-color:#3f444e}.row{display:flex;gap:.5rem;margin-bottom:.5rem;align-items:center}.row input{flex:1}.create-actions .submit-btn{margin-left:auto}.opt{font-family:monospace;font-size:1.2rem;font-weight:bold;display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin:.4rem 0}.opt button.vote-btn{position:relative;overflow:hidden;flex:1;text-align:left;background:#262629;border-color:#3f3f46}.opt button.vote-btn:hover:not(:disabled){border-color:#60a5fa}.opt button.vote-btn.mine{border-color:#4b83c8;background:#182942}.opt-bar{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(59,130,246,.22);pointer-events:none;transition:width .25s ease}.opt button.vote-btn.mine .opt-bar{background:rgba(59,130,246,.45)}.opt-label,.opt-stat{position:relative;z-index:1}.opt-stat{min-width:7.5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.head{display:flex;justify-content:space-between;align-items:start;gap:1rem}.title-wrap{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap}.poll-index{position:relative;top:-5px;display:inline-flex;align-items:baseline;gap:.08rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;color:#fde68a;background:rgba(180,110,10,.26);border:1px solid rgba(245,158,11,.55);border-radius:999px;padding:.48rem .68rem}.poll-index-num{font-size:1.2em;line-height:1}.muted{color:#9ca3af;font-size:.9rem}.mono{font-family:monospace}.noselect{-webkit-user-select:none;-ms-user-select:none;user-select:none}.notap{cursor:pointer;-webkit-tap-highlight-color:transparent;tap-highlight-color:transparent}.nowrap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.err{color:#f87171;font-weight:700;text-align:center;margin:.45rem 0}.total{color:#9ca3af;font-size:.9rem;font-weight:700;text-align:center;margin-top:.35rem}.site-title{display:flex;align-items:center;gap:.75rem;margin:0 0 1.25rem}.site-logo{width:64px;height:auto;border-radius:5px;object-fit:contain;flex:0 0 auto}.emoji-bar{display:flex;flex-wrap:wrap;gap:.35rem;margin:.25rem 0 .65rem;align-items:center}.emoji-btn{padding:.3rem .52rem;font-size:1rem;line-height:1.1;background:#23252b;border:1px solid #3f444e;border-radius:5px}.emoji-btn:hover{border-color:#7aa7d9;background:#2c313b}.emoji-toggle{padding:.32rem .65rem;font-size:.85rem;line-height:1.1;background:#282b32;border:1px dashed #525a68;border-radius:5px;color:#cbd5e1}.emoji-toggle:hover{border-color:#93c5fd;color:#fff}.site-footer{margin-top:1rem;padding-top:1rem;text-align:center}.footer-link{display:inline-flex;align-items:center;gap:.45rem;color:#9ca3af;text-decoration:none;font-size:.9rem}.footer-link:hover{color:#fff;text-decoration:none}.footer-link svg{width:18px;height:18px;fill:currentColor;flex:0 0 auto}.q-link{color:#93c5fd;text-decoration:none;word-break:break-word;font-weight:normal;font-size:.75rem}.q-link:hover{color:#bfdbfe}.q-thumb{display:inline-block;vertical-align:baseline;max-height:4rem;max-width:6rem;margin:0 .75rem 0 .5rem;border-radius:4px;border:1px solid #3f444e;object-fit:cover;background:#14161a}.reload-banner-btn,.scroll-top-btn{position:fixed;right:1.25rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .25s ease,transform .25s ease,background-color .2s ease,border-color .2s ease}.reload-banner-btn{top:1rem;z-index:60;gap:.45rem;padding:.55rem .9rem;background:#991b1b;border:1px solid #f87171;color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(127,29,29,.55);opacity:0;transform:translateY(-14px)}.reload-banner-btn.is-visible{opacity:1;transform:translateY(0);pointer-events:auto}.reload-banner-btn:hover{background:#b91c1c}.scroll-top-btn{right:2rem;bottom:2rem;z-index:50;width:44px;height:44px;padding:0;font-weight:bold;font-size:2rem;background:#1d293b;border:1px solid #3b82f6;color:#358dff;box-shadow:0 8px 20px rgba(0,0,0,.45);opacity:0;transform:translateY(10px);transition-duration:.28s}.scroll-top-btn-arrow{position:relative;top:-3px}.scroll-top-btn.is-visible{opacity:1;transform:translateY(0);pointer-events:auto}.scroll-top-btn:hover{background:#235390;border-color:#93c5fd}@media (prefers-reduced-motion:reduce){.card.poll-card{opacity:1;transform:none;transition:none}.card.vote-flash::after{animation:none}.scroll-top-btn,.reload-banner-btn{transition:none}}</style>
+  .card{background:#191a1e;border:1px solid #2e3138;border-radius:5px;padding:1rem;margin-bottom:1rem}.card.create-card{background:#141c26;border-color:#273c57;box-shadow:inset 0 0 0 1px rgba(148,163,184,.08)}.create-launcher{display:flex;justify-content:flex-start;margin-bottom:1rem}.card.poll-card{opacity:0;transform:translateY(50px);transition:opacity .45s ease,transform .45s ease}.card.poll-card.is-visible{opacity:1;transform:translateY(0)}.card.vote-flash{position:relative}.card.vote-flash::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;background:linear-gradient(115deg,transparent 20%,rgba(147,197,253,.95) 50%,transparent 80%) border-box;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;background-size:260% 260%;animation:borderSweep 1s ease-out forwards}@keyframes borderSweep{0%{background-position:130% 0%;opacity:1}85%{opacity:1}100%{background-position:-30% 100%;opacity:0}}input,button{font:inherit;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff}input.user-input{font-family:monospace;background:#121a24;border-color:#3a6899}input.user-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}button{cursor:pointer;background:#235390;border-color:#2b62a8}button.danger{background:#991b1b;border-color:#991b1b}button.ghost{background:#282b32;border-color:#3f444e}.row{display:flex;gap:.5rem;margin-bottom:.5rem;align-items:center}.row input{flex:1}.create-actions .submit-btn{margin-left:auto}.opt{font-family:monospace;font-size:1.2rem;font-weight:bold;display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin:.4rem 0}.opt button.vote-btn{position:relative;overflow:hidden;flex:1;text-align:left;background:#262629;border-color:#3f3f46}.opt button.vote-btn:hover:not(:disabled){border-color:#60a5fa}.opt button.vote-btn.mine{border-color:#4b83c8;background:#182942}.opt-bar{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(59,130,246,.22);pointer-events:none;transition:width .25s ease}.opt button.vote-btn.mine .opt-bar{background:rgba(59,130,246,.45)}.opt-label,.opt-stat{position:relative;z-index:1}.opt-stat{min-width:7.5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.head{display:flex;justify-content:space-between;align-items:start;gap:1rem}.title-wrap{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap}.poll-index{position:relative;top:-5px;display:inline-flex;align-items:baseline;gap:.08rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;color:#fde68a;background:rgba(180,110,10,.26);border:1px solid rgba(245,158,11,.55);border-radius:999px;padding:.48rem .68rem}.poll-index-num{font-size:1.2em;line-height:1}.muted{color:#9ca3af;font-size:.9rem}.mono{font-family:monospace}.noselect{-webkit-user-select:none;-ms-user-select:none;user-select:none}.notap{cursor:pointer;-webkit-tap-highlight-color:transparent;tap-highlight-color:transparent}.nowrap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.err{color:#f87171;font-weight:700;text-align:center;margin:.45rem 0}.total{color:#9ca3af;font-size:.9rem;font-weight:700;text-align:center;margin-top:.35rem}.site-title{display:flex;align-items:center;gap:.75rem;margin:0 0 1.25rem}.site-logo{width:64px;height:auto;border-radius:5px;object-fit:contain;flex:0 0 auto}.emoji-bar{display:flex;flex-wrap:wrap;gap:.35rem;margin:.25rem 0 .65rem;align-items:center}.emoji-btn{padding:.3rem .52rem;font-size:1rem;line-height:1.1;background:#23252b;border:1px solid #3f444e;border-radius:5px}.emoji-btn:hover{border-color:#7aa7d9;background:#2c313b}.emoji-toggle{padding:.32rem .65rem;font-size:.85rem;line-height:1.1;background:#282b32;border:1px dashed #525a68;border-radius:5px;color:#cbd5e1}.emoji-toggle:hover{border-color:#93c5fd;color:#fff}.site-footer{margin-top:1rem;padding-top:1rem;text-align:center}.footer-link{display:inline-flex;align-items:center;gap:.45rem;color:#9ca3af;text-decoration:none;font-size:.9rem}.footer-link:hover{color:#fff;text-decoration:none}.footer-link svg{width:18px;height:18px;fill:currentColor;flex:0 0 auto}.q-link{color:#93c5fd;text-decoration:none;word-break:break-word;font-weight:normal;font-size:.75rem}.q-link:hover{color:#bfdbfe}.q-thumb{display:inline-block;vertical-align:baseline;max-height:4rem;max-width:6rem;margin:0 .75rem 0 .5rem;border-radius:4px;border:1px solid #3f444e;object-fit:cover;background:#14161a}.reload-banner-btn,.scroll-top-btn{position:fixed;right:1.25rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .25s ease,transform .25s ease,background-color .2s ease,border-color .2s ease}.reload-banner-btn{top:1rem;z-index:60;gap:.45rem;padding:.55rem .9rem;background:#991b1b;border:1px solid #f87171;color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(127,29,29,.55);opacity:0;transform:translateY(-14px)}.reload-banner-btn.is-visible{opacity:1;transform:translateY(0);pointer-events:auto}.reload-banner-btn:hover{background:#b91c1c}.scroll-top-btn{right:2rem;bottom:2rem;z-index:50;width:44px;height:44px;padding:0;font-weight:bold;font-size:2rem;background:#1d293b;border:1px solid #3b82f6;color:#358dff;box-shadow:0 8px 20px rgba(0,0,0,.45);opacity:0;transform:translateY(10px);transition-duration:.28s}.scroll-top-btn-arrow{position:relative;top:-3px}.scroll-top-btn.is-visible{opacity:1;transform:translateY(0);pointer-events:auto}.scroll-top-btn:hover{background:#235390;border-color:#93c5fd}@media (prefers-reduced-motion:reduce){.card.poll-card{opacity:1;transform:none;transition:none}.card.vote-flash::after{animation:none}.scroll-top-btn,.reload-banner-btn{transition:none}}
+  </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
   <meta name="format-detection" content="date=no">
@@ -593,9 +605,10 @@ const indexHTML = `<!doctype html>
 </head>
 <body>
   <button type="button" class="reload-banner-btn noselect notap" id="reloadBannerBtn" aria-label="načíst znovu">↻ načíst znovu</button>
-  <h1 class="site-title">
+  <h1 class="site-title noselect notap">
     <img src="https://hmcgames.com/img/logo.webp" alt="HMC" class="site-logo">
     Ankety
+    <span class="user-email nowrap noselect notap" title="Přihlášený uživatel">__USER_EMAIL__</span>
   </h1>
   <div class="create-launcher">
     <button type="button" class="noselect" id="toggleCreateBtn" aria-expanded="false" aria-controls="createForm">+ Vytvořit anketu</button>
@@ -620,7 +633,7 @@ const indexHTML = `<!doctype html>
   <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="Zpět nahoru" title="Zpět nahoru">
     <span class="scroll-top-btn-arrow">▲</span>
   </button>
-  <footer class="site-footer">
+  <footer class="site-footer noselect notap">
     <a class="footer-link" href="https://github.com/HMCGAMES-z-s/ankety/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
@@ -1006,28 +1019,46 @@ const indexHTML = `<!doctype html>
       }
 
       const vh = window.innerHeight || document.documentElement.clientHeight;
+      let initialDelayIdx = 0;
+
       cards.forEach(card => {
         const pid = card.dataset.pollId;
+        if (revealedPollIds.has(pid)) {
+          card.classList.add('is-visible');
+          return;
+        }
         const rect = card.getBoundingClientRect();
-        if (revealedPollIds.has(pid) || rect.top < vh * 0.95) {
-          requestAnimationFrame(() => card.classList.add('is-visible'));
+        if (rect.top < vh * 0.95) {
+          const delay = Math.min(initialDelayIdx * 100, 800);
+          initialDelayIdx++;
+          window.setTimeout(() => {
+            requestAnimationFrame(() => card.classList.add('is-visible'));
+          }, delay);
           if (pid) revealedPollIds.add(pid);
         }
       });
 
       pollObserver = new IntersectionObserver((entries) => {
+        let batchIdx = 0;
         entries.forEach(entry => {
           if (entry.isIntersecting) {
-            const pid = entry.target.dataset.pollId;
+            const card = entry.target;
+            const pid = card.dataset.pollId;
             if (pid) revealedPollIds.add(pid);
-            entry.target.classList.add('is-visible');
-            pollObserver.unobserve(entry.target);
+            const delay = Math.min(batchIdx * 80, 400);
+            batchIdx++;
+            window.setTimeout(() => {
+              card.classList.add('is-visible');
+            }, delay);
+            pollObserver.unobserve(card);
           }
         });
       }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
 
       cards.forEach(card => {
-        if (!card.classList.contains('is-visible')) pollObserver.observe(card);
+        if (!card.classList.contains('is-visible') && !revealedPollIds.has(card.dataset.pollId)) {
+          pollObserver.observe(card);
+        }
       });
     }
 
@@ -1108,7 +1139,7 @@ const indexHTML = `<!doctype html>
         const badgeNum = idx + 1;
 
         return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
-          '<div class="head"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="head noselect notap"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><strong>' + formatRichText(p.question) + '</strong></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
           '<div id="status-' + p.id + '">' + statusHtml + '</div>' +
