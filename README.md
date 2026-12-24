@@ -12,6 +12,7 @@ Autentizaci zajišťuje nadřazená gateway ve Fredově Tesseract LASAGNA přes 
 - Ochrana proti duplicitnímu hlasování stejného uživatele v jedné anketě (kontrola na backendu).
 - Přehled hlasujících včetně zvolené odpovědi pod každou anketou (uživatelé mohou hlasovat i anonymně pod vymyšlenou přezdívkou).
 - Atomický zápis do JSONu přes dočasný soubor (`polls.json.tmp` → `polls.json`).
+- Development mód přes `ENV` nebo proměnnou v `docker-compose.yml`.
 
 ## Struktura
 
