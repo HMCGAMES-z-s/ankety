@@ -1143,8 +1143,8 @@ const indexHTML = `<!doctype html>
           '<div class="row" style="margin-top:.6rem"><input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvůj username (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)"></div>' +
           opts +
           '<div id="status-' + p.id + '">' + statusHtml + '</div>' +
-          '<div class="err" id="err-' + p.id + '"></div>' +
-          '<div class="total">celkem hlasů: ' + total + '</div>' +
+          '<div class="err noselect notap" id="err-' + p.id + '"></div>' +
+          '<div class="total noselect notap">celkem hlasů: ' + total + '</div>' +
           '<div class="muted" style="margin-top:.5rem;padding-top:1rem;border-top:2px solid #333">hlasy: ' + votersHtml + '</div>' +
         '</div>';
       }).join('');
