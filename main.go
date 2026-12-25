@@ -1404,11 +1404,14 @@ function formatInlineMarkdown(text) {
     }
 
     function sanitizeVoterOptionLabel(text) {
-      return String(text || '').replace(/(https:\/\/[^\s<>"']+)/g, (rawUrl) => {
-        const match = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
-        const trailing = match ? match[2] : '';
-        return 'URL' + trailing;
-      });
+      return String(text || '')
+        .replace(/(https:\/\/[^\s<>"']+)/g, (rawUrl) => {
+          const match = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
+          const trailing = match ? match[2] : '';
+          return 'URL' + trailing;
+        })
+        .replace(/\*\*([^*]+?)\*\*/g, '$1')
+        .replace(/\*([^*]+?)\*/g, '$1');
     }
 
     function updatePollVoteStates(polls) {
