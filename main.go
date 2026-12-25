@@ -765,9 +765,9 @@ const indexHTML = `<!doctype html>
     [id^="status-"]{margin-top:.65rem}
     .user-row .user-input,.user-row .pin-input,.user-row .pin-save-btn{height:2.4rem;box-sizing:border-box}
     .user-row .pin-input{width:8.5rem}
-    .bigger{font-size:1.2rem}
+    .bigger{font-size:1.2rem;}
     .question strong{font-size:1.2rem;color:rgb(255, 246, 195);}
-    .question em{margin-right:5px;font-weight:bold;display:inline-block;padding:.1rem .25rem;border-radius:6px;background:rgba(141, 141, 141, 0.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline}
+    .question em{margin-right:3px;font-weight:bold;display:inline-block;padding:.1rem .25rem;border-radius:5px;background:rgba(141, 141, 141, 0.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline;}
     .answers strong{font-size:1.2rem;color:rgb(255, 246, 195);}
   </style>
   <meta name="google" content="notranslate">
