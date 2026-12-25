@@ -730,7 +730,7 @@ const indexHTML = `<!doctype html>
     .muted{color:#9ca3af;font-size:.9rem}
     .mono{font-family:monospace}
     .noselect{-webkit-user-select:none;-ms-user-select:none;user-select:none}
-    .notap{cursor:pointer;-webkit-tap-highlight-color:transparent;tap-highlight-color:transparent}
+    .notap{-webkit-tap-highlight-color:transparent;}
     .nowrap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .err{color:#f87171;font-weight:700;text-align:center;margin:.45rem 0}
     .total{color:#9ca3af;font-size:.9rem;font-weight:700;text-align:center;margin-top:.35rem}
@@ -749,7 +749,7 @@ const indexHTML = `<!doctype html>
     .q-link:hover{color:#bfdbfe}
     .q-thumb{display:inline-block;vertical-align:baseline;max-height:4rem;max-width:6rem;margin:5px .75rem 0 .5rem;border-radius:4px;border:1px solid #3f444e;object-fit:cover;background:#14161a}
     .reload-banner-btn,.scroll-top-btn{position:fixed;right:1.25rem;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .25s ease,transform .25s ease,background-color .2s ease,border-color .2s ease}
-    .reload-banner-btn{top:1rem;z-index:60;gap:.45rem;padding:.55rem .9rem;background:#991b1b;border:1px solid #f87171;color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(127,29,29,.55);opacity:0;transform:translateY(-14px)}
+    .scroll-top-btn{margin:2rem;}.reload-banner-btn{top:1rem;z-index:60;gap:.45rem;padding:.55rem .9rem;background:#991b1b;border:1px solid #f87171;color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(127,29,29,.55);opacity:0;transform:translateY(-14px)}
     .reload-banner-btn.is-visible{opacity:1;transform:translateY(0);pointer-events:auto}
     .reload-banner-btn:hover{background:#b91c1c}
     .scroll-top-btn{right:2rem;bottom:2rem;z-index:50;width:44px;height:44px;padding:0;font-weight:bold;font-size:2rem;background:#1d293b;border:1px solid #3b82f6;color:#358dff;box-shadow:0 8px 20px rgba(0,0,0,.45);opacity:0;transform:translateY(10px);transition-duration:.28s}
@@ -766,6 +766,8 @@ const indexHTML = `<!doctype html>
     .user-row .user-input,.user-row .pin-input,.user-row .pin-save-btn{height:2.4rem;box-sizing:border-box}
     .user-row .pin-input{width:8.5rem}
     .bigger{font-size:1.2rem}
+    .question strong{font-size:1.2rem;color:rgb(255, 246, 195);}
+    .question em{color:rgba(219, 219, 219, 0.45);}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -956,6 +958,46 @@ const indexHTML = `<!doctype html>
       return chars.slice(0, keep).join('') + '…';
     }
 
+function formatInlineMarkdown(text) {
+      let out = '';
+      let i = 0;
+
+      while (i < text.length) {
+        if (text.startsWith('**', i)) {
+          const end = text.indexOf('**', i + 2);
+          if (end > i + 2) {
+            out += '<strong>' + formatInlineMarkdown(text.slice(i + 2, end)) + '</strong>';
+            i = end + 2;
+            continue;
+          }
+        }
+
+        if (text[i] === '*') {
+          const end = text.indexOf('*', i + 1);
+          if (end > i + 1 && text[end - 1] !== '*') {
+            out += '<em>' + esc(text.slice(i + 1, end)) + '</em>';
+            i = end + 1;
+            continue;
+          }
+        }
+
+        const nextStar = text.indexOf('*', i);
+        if (nextStar === -1) {
+          out += esc(text.slice(i));
+          break;
+        }
+        if (nextStar > i) {
+          out += esc(text.slice(i, nextStar));
+          i = nextStar;
+        } else {
+          out += esc(text[i]);
+          i += 1;
+        }
+      }
+
+      return out;
+    }
+
     function formatRichText(text) {
       const re = /(https:\/\/[^\s<>"']+)/g;
       let out = '';
@@ -964,7 +1006,7 @@ const indexHTML = `<!doctype html>
       for (const match of text.matchAll(re)) {
         const rawUrl = match[0];
         const idx = match.index ?? 0;
-        out += esc(text.slice(lastIndex, idx));
+        out += formatInlineMarkdown(text.slice(lastIndex, idx));
 
         const cleanMatch = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
         const url = cleanMatch ? cleanMatch[1] : rawUrl;
@@ -994,7 +1036,7 @@ const indexHTML = `<!doctype html>
         lastIndex = idx + rawUrl.length;
       }
 
-      out += esc(text.slice(lastIndex));
+      out += formatInlineMarkdown(text.slice(lastIndex));
       return out;
     }
 
@@ -1416,7 +1458,7 @@ const indexHTML = `<!doctype html>
           const isMine = myVote && myVote.option_id === o.id;
           const cls = 'vote-btn' + (isMine ? ' mine' : '');
           const disabled = myVote ? 'disabled' : '';
-          return '<div class="opt noselect notap">' +
+          return '<div class="opt notap">' +
             '<button id="opt-' + p.id + '-' + o.id + '" ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
               '<span class="opt-bar" style="width:' + pct + '%"></span>' +
               '<span class="opt-label">' + formatRichText(o.text) + '</span>' +
@@ -1435,7 +1477,7 @@ const indexHTML = `<!doctype html>
         const badgeNum = idx + 1;
 
         return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
-          '<div class="head noselect notap"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><b>' + formatRichText(p.question) + '</b></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="user-row">' +
             '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvoje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
             '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +
