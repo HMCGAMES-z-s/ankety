@@ -767,7 +767,9 @@ const indexHTML = `<!doctype html>
     .user-row .pin-input{width:8.5rem}
     .bigger{font-size:1.2rem}
     .question strong{font-size:1.2rem;color:rgb(255, 246, 195);}
-    .question em{display:inline-block;padding:.12rem .45rem;border-radius:6px;background:rgba(212,216,222,.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline}
+    .question em{display:inline-block;padding:.12rem .45rem;border-radius:6px;background:rgba(154, 156, 158, 0.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline}
+    .answers strong{font-size:1.2rem;color:rgb(255, 246, 195);}
+    .answers em{display:inline-block;padding:.12rem .45rem;border-radius:6px;background:rgba(154, 156, 158, 0.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -1461,7 +1463,7 @@ function formatInlineMarkdown(text) {
           return '<div class="opt notap">' +
             '<button id="opt-' + p.id + '-' + o.id + '" ' + disabled + ' class="' + cls + '" onclick="vote(\'' + p.id + '\',\'' + o.id + '\')">' +
               '<span class="opt-bar" style="width:' + pct + '%"></span>' +
-              '<span class="opt-label">' + formatRichText(o.text) + '</span>' +
+              '<span class="opt-label answers">' + formatRichText(o.text) + '</span>' +
             '</button>' +
             '<span class="opt-stat">' + o.votes + ' (' + pct + '%)</span>' +
           '</div>';
