@@ -2,6 +2,10 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
+## [2026-12-25]
+
+- Support for Markdown ** and * notation in questions and answers.
+
 ## [2026-12-24]
 
 - Displayed the logged-in user's email from the HMAC cookie in the header.
