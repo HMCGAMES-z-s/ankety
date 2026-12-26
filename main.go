@@ -769,6 +769,12 @@ const indexHTML = `<!doctype html>
     .question strong{font-size:1.2rem;color:rgb(255, 246, 195);}
     .question em{margin-right:3px;font-weight:bold;display:inline-block;padding:.1rem .25rem;border-radius:5px;background:rgba(141, 141, 141, 0.9);border:1px solid rgba(148,163,184,.35);color:#14171c;font-style:italic;line-height:1.25;vertical-align:baseline;}
     .answers strong{font-size:1.2rem;color:rgb(255, 246, 195);}
+    .card.poll-card.is-latest-vote{border-color:#22c55e;box-shadow:0 0 0 1px rgba(34,197,94,.25),0 0 18px rgba(34,197,94,.12)}
+    .latest-vote-row{display:block;text-align:center;margin-bottom:.65rem}
+    .latest-vote-dot{width:6px;height:6px;border-radius:50%;background:#4ade80;box-shadow:0 0 6px #4ade80;animation:latestPulse 2s ease-in-out infinite}
+    .latest-vote-badge{display:inline-flex;align-items:center;gap:.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;font-weight:700;color:#86efac;background:rgba(20,83,45,.45);border:1px solid rgba(34,197,94,.55);border-radius:999px;padding:.22rem .6rem;white-space:nowrap}
+    @keyframes latestPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.85)}}
+    @media (prefers-reduced-motion:reduce){.latest-vote-dot{animation:none}}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -873,6 +879,21 @@ const indexHTML = `<!doctype html>
         return false;
       }
       return true;
+    }
+
+    function findLatestVotedPollId(polls) {
+      let latestId = null;
+      let latestTs = 0;
+      for (const p of polls) {
+        for (const v of (p.voters || [])) {
+          const ts = Date.parse(v.voted_at || '');
+          if (!Number.isNaN(ts) && ts > latestTs) {
+            latestTs = ts;
+            latestId = p.id;
+          }
+        }
+      }
+      return latestId;
     }
 
     function markBrokenImg(img) {
@@ -1448,6 +1469,7 @@ function formatInlineMarkdown(text) {
       const savedUser = getSavedUsername().toLowerCase();
       const root = document.getElementById('polls');
       const totalPolls = polls.length;
+      const latestVotedPollId = findLatestVotedPollId(polls);
 
       root.innerHTML = polls.map((p, idx) => {
         const total = p.options.reduce((a, b) => a + b.votes, 0);
@@ -1479,9 +1501,13 @@ function formatInlineMarkdown(text) {
           ? '<div class="muted" style="text-align:center">už jsi hlasoval pod přezdívkou "<b>' + esc(myVote.username) + '</b>"</div>'
           : '';
         const badgeNum = idx + 1;
+        const isLatestVote = p.id === latestVotedPollId;
+        const latestBadgeHtml = isLatestVote
+          ? '<div class="latest-vote-row"><span class="latest-vote-badge noselect" title="v této anketě se hlasovalo naposledy"><span class="latest-vote-dot"></span>poslední hlasování</span></div>'
+          : '';
 
-        return '<div class="card poll-card" data-poll-id="' + p.id + '">' +
-          '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+        return '<div class="card poll-card' + (isLatestVote ? ' is-latest-vote' : '') + '" data-poll-id="' + p.id + '">' +
+          latestBadgeHtml + '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="user-row">' +
             '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvoje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
             '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +
