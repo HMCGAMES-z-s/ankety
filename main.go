@@ -477,6 +477,11 @@ func main() {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "otázka musí mít alespoň 10 znaků"})
 				return
 			}
+			if utf8.RuneCountInString(q) > 520 {
+				store.appendLog(r, http.StatusBadRequest, actor, "create_poll:question_too_long")
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "otázka musí mít max. 500 znaků"})
+				return
+			}
 			var opts []Option
 			for _, o := range req.Options {
 				t := strings.TrimSpace(o)
@@ -775,6 +780,8 @@ const indexHTML = `<!doctype html>
     .latest-vote-badge{display:inline-flex;align-items:center;gap:.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.72rem;font-weight:700;color:#86efac;background:rgba(20,83,45,.45);border:1px solid rgba(34,197,94,.55);border-radius:999px;padding:.22rem .6rem;white-space:nowrap}
     @keyframes latestPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.85)}}
     @media (prefers-reduced-motion:reduce){.latest-vote-dot{animation:none}}
+    textarea.question-input{width:100%;min-height:2.6rem;max-height:14rem;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff;font:inherit;line-height:1.4;resize:none;overflow-y:hidden;box-sizing:border-box}
+    textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -807,7 +814,7 @@ const indexHTML = `<!doctype html>
   </div>
   <form class="card create-card" id="createForm" hidden>
     <div class="row">
-      <input id="question" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec (min. 10 znaků) ..." minlength="10" required>
+      <textarea id="question" rows="1" maxlength="500" class="question-input" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec (min. 10 znaků) ..." minlength="10" required></textarea>
     </div>
     <div id="optionsList">
       <div class="row"><input placeholder="Odpověď 1" required></div>
@@ -819,7 +826,7 @@ const indexHTML = `<!doctype html>
       <button type="button" class="ghost noselect" id="cancelCreateBtn">Zavřít</button>
       <button type="submit" class="submit-btn noselect">Založit</button>
     </div>
-    <div class="muted" id="msg"></div>
+    <div class="muted" id="msg" style="color:red;font-weight:bold;font-size:1.3rem;"></div>
   </form>
   <div id="polls"></div>
   <button type="button" class="scroll-top-btn noselect notap" id="scrollTopBtn" aria-label="Zpět nahoru" title="Zpět nahoru">
@@ -856,6 +863,24 @@ const indexHTML = `<!doctype html>
     function sanitizeUsername(val) {
       return [...(val || '').replace(/\s+/g, '').trim()].slice(0, 12).join('');
     }
+
+    const MAX_QUESTION_HEIGHT_PX = 224; // ~14rem
+
+    function autoResizeTextarea(el) {
+      if (!(el instanceof HTMLTextAreaElement)) return;
+      el.style.height = 'auto';
+      const nextHeight = Math.min(el.scrollHeight, MAX_QUESTION_HEIGHT_PX);
+      el.style.height = Math.max(nextHeight, 42) + 'px';
+      el.style.overflowY = el.scrollHeight > MAX_QUESTION_HEIGHT_PX ? 'auto' : 'hidden';
+    }
+
+    questionInput.addEventListener('input', () => autoResizeTextarea(questionInput));
+    questionInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        createForm.requestSubmit();
+      }
+    });
 
     function getSavedUsername() {
       try {
@@ -942,6 +967,7 @@ const indexHTML = `<!doctype html>
       if (open) {
         msg.textContent = '';
         questionInput.focus();
+        autoResizeTextarea(questionInput);
       }
     }
 
@@ -1063,7 +1089,7 @@ function formatInlineMarkdown(text) {
     }
 
     function isCreateInput(el) {
-      return el instanceof HTMLInputElement && createForm.contains(el);
+      return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && createForm.contains(el);
     }
 
     createForm.addEventListener('focusin', (e) => {
@@ -1270,6 +1296,7 @@ function formatInlineMarkdown(text) {
       const data = await res.json();
       if (!res.ok) { msg.textContent = data.error || 'Chyba!'; return; }
       e.target.reset();
+      autoResizeTextarea(questionInput);
       optionsList.innerHTML = '<div class="row"><input placeholder="Odpověď 1" required></div><div class="row"><input placeholder="Odpověď 2" required></div>';
       updateAddBtn();
       setCreateFormOpen(false);

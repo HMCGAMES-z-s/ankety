@@ -2,6 +2,10 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
+## [2026-12-27]
+
+- Added an autoexpanded text area for the new question (500 chars max.).
+
 ## [2026-12-26]
 
 - Added a green border and a special badge for the last voted poll.
