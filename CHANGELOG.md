@@ -4,8 +4,10 @@
 
 ## [2026-12-27]
 
-- Added an autoexpanded text area for the new question (500 chars max.).
-- Added icons for external links.
+- Added context-aware icons to external links with a dedicated `.q-link-icon` span (`aria-hidden="true"`).
+- Replaced the poll question input with an auto-expanding textarea (`maxlength="500"`, `520`-character backend guard, `Enter` to submit, `Shift+Enter` for newlines, and emoji toolbar integration).
+- Stripped inline Markdown (`**` / `*`) from voter summary labels alongside `URL` replacement.
+- Minified CSS rules to one line per rule, unified `.scroll-top-btn` styling, and fine-tuned link icon vertical alignment.
 
 ## [2026-12-26]
 
@@ -13,7 +15,7 @@
 
 ## [2026-12-25]
 
-- Support for Markdown ** and * notation in questions and answers.
+- Support for Markdown `**` and `*` notation in questions and answers.
 
 ## [2026-12-24]
 
