@@ -5,6 +5,7 @@
 ## [2026-12-27]
 
 - Added an autoexpanded text area for the new question (500 chars max.).
+- Added icons for external links.
 
 ## [2026-12-26]
 
