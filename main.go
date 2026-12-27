@@ -782,7 +782,7 @@ const indexHTML = `<!doctype html>
     @media (prefers-reduced-motion:reduce){.latest-vote-dot{animation:none}}
     textarea.question-input{width:100%;min-height:2.6rem;max-height:14rem;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff;font:inherit;line-height:1.4;resize:none;overflow-y:hidden;box-sizing:border-box}
     textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
-    .q-link-icon{font-size:1.2rem;display:inline-block;margin-right:.28rem;font-style:normal;text-decoration:none;line-height:1.3rem;position:relative;top:-3px;}
+    .q-link-icon{font-size:1.2rem;display:inline-block;margin-right:.28rem;font-style:normal;text-decoration:none;line-height:1.4rem;position:relative;top:-3px;}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
