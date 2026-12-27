@@ -1046,6 +1046,36 @@ function formatInlineMarkdown(text) {
       return out;
     }
 
+    function urlIcon(parsedUrl) {
+      const host = parsedUrl.hostname.toLowerCase().replace(/^www\./, '');
+      const path = parsedUrl.pathname.toLowerCase();
+
+      if (host === 'docs.google.com' || host === 'drive.google.com') {
+        if (path.includes('/spreadsheets')) return '📊 ';
+        if (path.includes('/presentation')) return '📽️ ';
+        return '📄 ';
+      }
+      if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be' || host === 'vimeo.com' || host === 'twitch.tv' || host === 'clips.twitch.tv') {
+        return '🎬 ';
+      }
+      if (host === 'github.com' || host === 'gitlab.com' || host === 'codeberg.org') {
+        return '💻 ';
+      }
+      if (host === 'store.steampowered.com' || host === 'steamcommunity.com' || host.endsWith('.itch.io')) {
+        return '🎮 ';
+      }
+      if (host === 'open.spotify.com' || host === 'soundcloud.com' || host === 'bandcamp.com') {
+        return '🎵 ';
+      }
+      if (path.endsWith('.pdf')) {
+        return '📕 ';
+      }
+      if (isImageUrl(parsedUrl.href)) {
+        return '🖼️ ';
+      }
+      return '🔗 ';
+    }
+
     function formatRichText(text) {
       const re = /(https:\/\/[^\s<>"']+)/g;
       let out = '';
@@ -1060,21 +1090,22 @@ function formatInlineMarkdown(text) {
         const url = cleanMatch ? cleanMatch[1] : rawUrl;
         const trailing = cleanMatch ? cleanMatch[2] : '';
 
-        let safeHref = '';
+        let parsed = null;
         try {
-          const parsed = new URL(url);
-          if (parsed.protocol === 'https:') safeHref = parsed.href;
+          const u = new URL(url);
+          if (u.protocol === 'https:') parsed = u;
         } catch {
-          safeHref = '';
+          parsed = null;
         }
 
-        if (!safeHref) {
+        if (!parsed) {
           out += esc(rawUrl);
         } else {
-          const safeAttr = esc(safeHref);
+          const safeAttr = esc(parsed.href);
+          const icon = urlIcon(parsed);
           const label = shortUrlLabel(url, 25);
-          const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>';
-          if (isImageUrl(safeHref) && !brokenImgUrls.has(safeHref)) {
+          const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + esc(icon + label) + '</a>';
+          if (isImageUrl(parsed.href) && !brokenImgUrls.has(parsed.href)) {
             out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="" loading="lazy"></a>' + linkHtml;
           } else {
             out += linkHtml;
