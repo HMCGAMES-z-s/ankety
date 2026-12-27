@@ -782,6 +782,7 @@ const indexHTML = `<!doctype html>
     @media (prefers-reduced-motion:reduce){.latest-vote-dot{animation:none}}
     textarea.question-input{width:100%;min-height:2.6rem;max-height:14rem;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff;font:inherit;line-height:1.4;resize:none;overflow-y:hidden;box-sizing:border-box}
     textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
+    .q-link-icon{font-size:1.2rem;display:inline-block;margin-right:.28rem;font-style:normal;text-decoration:none;line-height:1}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -1102,9 +1103,12 @@ function formatInlineMarkdown(text) {
           out += esc(rawUrl);
         } else {
           const safeAttr = esc(parsed.href);
-          const icon = urlIcon(parsed);
+          const icon = urlIcon(parsed).trim();
           const label = shortUrlLabel(url, 25);
-          const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + esc(icon + label) + '</a>';
+          const iconHtml = icon
+            ? '<span class="q-link-icon" aria-hidden="true">' + esc(icon) + '</span>'
+            : '';
+          const linkHtml = '<a class="q-link" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + iconHtml + esc(label) + '</a>';
           if (isImageUrl(parsed.href) && !brokenImgUrls.has(parsed.href)) {
             out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="" loading="lazy"></a>' + linkHtml;
           } else {
