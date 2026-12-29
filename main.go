@@ -814,7 +814,7 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
   </div>
   <form class="card create-card" id="createForm" hidden>
     <div class="row">
-      <textarea id="question" rows="1" maxlength="500" class="question-input" placeholder="Tvoje závažná otázka života, Vesmíru a vůbec (min. 10 znaků) ..." minlength="10" required></textarea>
+      <textarea id="question" rows="1" maxlength="500" class="question-input" placeholder="Závažná otázka života, Vesmíru a vůbec (min. 10 znaků) ..." minlength="10" required></textarea>
     </div>
     <div id="optionsList">
       <div class="row"><input placeholder="Odpověď 1" required></div>
@@ -848,23 +848,32 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
   <script>
     const USER_KEY = 'ankety_username';
     const PIN_KEY = 'ankety_pin';
-    const optionsList = document.getElementById('optionsList');
-    const addOpt = document.getElementById('addOpt');
-    const msg = document.getElementById('msg');
-    const createForm = document.getElementById('createForm');
-    const toggleCreateBtn = document.getElementById('toggleCreateBtn');
-    const cancelCreateBtn = document.getElementById('cancelCreateBtn');
-    const questionInput = document.getElementById('question');
-    const emojiBar = document.getElementById('emojiBar');
-    const scrollTopBtn = document.getElementById('scrollTopBtn');
-    const reloadBannerBtn = document.getElementById('reloadBannerBtn');
+    const MAX_QUESTION_HEIGHT_PX = 224; // ~14rem
+    const EMOJI_PREVIEW_LIMIT = 10; // limit ikon zobrazených před rozbalením
+    const EMOJIS = [
+      '👍', '👎', '✅', '❌', '❓', '💡', '🔥', '❤️', '🤝', '🆓',
+      '😃', '😎', '😐', '🤮', '🤡', '👽', '👾', '😻', '😶‍🌫️', '💩',
+      '☠️', '🤖', '🎧', '🎵', '🎹', '🍕', '❄️', '🌡️', '🍸', '🥃',
+      '🍷', '🍺', '🍄', '☃️', '🐧', '📱', '💥', '💊', '⏳', '⏰',
+      '🗑️', '⛔', '☣️', '☯️', '✝️', '🟠', '🟡', '🟢', '🟣', '🟤',
+      '🔵', '⚪', '🔴', '⚫', '🔘', '⭕', '💞'
+    ];
+
     const brokenImgUrls = new Set();
+    const addOpt = document.getElementById('addOpt');
+    const cancelCreateBtn = document.getElementById('cancelCreateBtn');
+    const createForm = document.getElementById('createForm');
+    const emojiBar = document.getElementById('emojiBar');
+    const msg = document.getElementById('msg');
+    const optionsList = document.getElementById('optionsList');
+    const questionInput = document.getElementById('question');
+    const reloadBannerBtn = document.getElementById('reloadBannerBtn');
+    const scrollTopBtn = document.getElementById('scrollTopBtn');
+    const toggleCreateBtn = document.getElementById('toggleCreateBtn');
 
     function sanitizeUsername(val) {
       return [...(val || '').replace(/\s+/g, '').trim()].slice(0, 12).join('');
     }
-
-    const MAX_QUESTION_HEIGHT_PX = 224; // ~14rem
 
     function autoResizeTextarea(el) {
       if (!(el instanceof HTMLTextAreaElement)) return;
@@ -925,7 +934,6 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
       if (!(img instanceof HTMLImageElement)) return;
       const src = img.currentSrc || img.getAttribute('src') || '';
       if (src) brokenImgUrls.add(src);
-
       if (img.classList.contains('q-thumb')) {
         const link = img.closest('a');
         if (link && link.nextElementSibling && link.nextElementSibling.classList.contains('q-link')) {
@@ -935,7 +943,6 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
         }
         return;
       }
-
       img.classList.add('is-broken');
     }
 
@@ -974,31 +981,22 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
     toggleCreateBtn.onclick = () => setCreateFormOpen(true);
     cancelCreateBtn.onclick = () => setCreateFormOpen(false);
 
-    // limit ikon zobrazených před rozbalením
-    const EMOJI_PREVIEW_LIMIT = 10;
-    const EMOJIS = [
-      '👍', '👎', '✅', '❌', '❓', '💡', '🔥', '❤️', '🤝', '🆓',
-      '😃', '😎', '😐', '🤮', '🤡', '👽', '👾', '😻', '😶‍🌫️', '💩',
-      '☠️', '🤖', '🎧', '🎵', '🎹', '🍕', '❄️', '🌡️', '🍸', '🥃',
-      '🍷', '🍺', '🍄', '☃️', '🐧', '📱', '💥', '💊', '⏳', '⏰',
-      '🗑️', '⛔', '☣️', '☯️', '✝️', '🟠', '🟡', '🟢', '🟣', '🟤',
-      '🔵', '⚪', '🔴', '⚫', '🔘', '⭕', '💞'
-    ];
     let emojisExpanded = false;
-
     let lastTargetInput = questionInput;
 
     function isImageUrl(urlStr) {
       try {
         const u = new URL(urlStr);
         if (u.protocol !== 'https:') return false;
+        if (u.host.endsWith('gstatic.com') && u.pathname.includes('/images')) return true;
+        if (u.host.endsWith('nflxso.net')) return true;
         return /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i.test(u.pathname + u.search);
       } catch {
         return false;
       }
     }
 
-    function shortUrlLabel(url, maxLen = 50) {
+    function shortUrlLabel(url, maxLen = 25) {
       const displayUrl = url.replace(/^https:\/\//i, '');
       const chars = [...displayUrl];
       if (chars.length <= maxLen) return displayUrl;
@@ -1006,7 +1004,7 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
       return chars.slice(0, keep).join('') + '…';
     }
 
-function formatInlineMarkdown(text) {
+    function formatInlineMarkdown(text) {
       let out = '';
       let i = 0;
 
@@ -1070,8 +1068,14 @@ function formatInlineMarkdown(text) {
       if (path.endsWith('.pdf')) {
         return '📕 ';
       }
-      if (isImageUrl(parsedUrl.href)) {
-        return '🖼️ ';
+      if (host.endsWith('gstatic.com') && path.includes('/images')) { // Google static CDN
+        return '';
+      }
+      if (host.endsWith('nflxso.net')) { // Netflix static CDN
+        return '';
+      }
+      if (isImageUrl(parsedUrl.href)) { // image detected
+        return '';
       }
       return '🔗 ';
     }
@@ -1085,7 +1089,6 @@ function formatInlineMarkdown(text) {
         const rawUrl = match[0];
         const idx = match.index ?? 0;
         out += formatInlineMarkdown(text.slice(lastIndex, idx));
-
         const cleanMatch = rawUrl.match(/^(.*?)([.,!?;:)\]]*)$/);
         const url = cleanMatch ? cleanMatch[1] : rawUrl;
         const trailing = cleanMatch ? cleanMatch[2] : '';
@@ -1109,7 +1112,7 @@ function formatInlineMarkdown(text) {
             : '';
           const linkHtml = '<a class="q-link nowrap" href="' + safeAttr + '" title="' + safeAttr + '" target="_blank" rel="noopener noreferrer">' + iconHtml + esc(label) + '</a>';
           if (isImageUrl(parsed.href) && !brokenImgUrls.has(parsed.href)) {
-            out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="" loading="lazy"></a>' + linkHtml;
+            out += '<a href="' + safeAttr + '" target="_blank" rel="noopener noreferrer"><img class="q-thumb" src="' + safeAttr + '" alt="náhled obrázku" loading="lazy"></a>' + linkHtml;
           } else {
             out += linkHtml;
           }
@@ -1165,7 +1168,7 @@ function formatInlineMarkdown(text) {
         toggle.type = 'button';
         toggle.className = 'emoji-toggle';
         toggle.textContent = emojisExpanded ? 'skrýt' : '+' + (EMOJIS.length - EMOJI_PREVIEW_LIMIT);
-        toggle.title = emojisExpanded ? 'Skrýt další ikony' : 'Zobrazit další ikony';
+        toggle.title = emojisExpanded ? 'skrýt ikony' : 'zobrazit další ikony';
         toggle.addEventListener('mousedown', (e) => {
           e.preventDefault();
           emojisExpanded = !emojisExpanded;
@@ -1219,7 +1222,7 @@ function formatInlineMarkdown(text) {
       if (errEl) errEl.textContent = '';
 
       if (!username || [...username].length < 3 || [...username].length > 12) {
-        if (errEl) errEl.textContent = 'zadej username (3–12 znaků)';
+        if (errEl) errEl.textContent = 'zadej přezdívku (3–12 znaků)';
         return;
       }
       if (!pin) {
@@ -1240,12 +1243,12 @@ function formatInlineMarkdown(text) {
       if (!handleAuth(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (errEl) errEl.textContent = data.error || 'PIN se nepodařilo uložit';
+        if (errEl) errEl.textContent = data.error || 'PIN se nepodařilo uložit!';
         return;
       }
 
       if (data.status === 'created') {
-        alert('PIN pro username "' + username + '" je uložen!');
+        alert('PIN pro přezdívku "' + username + '" byl uložen.');
         return;
       }
 
@@ -1254,7 +1257,7 @@ function formatInlineMarkdown(text) {
         if (newPin === null) return;
         const cleanNew = newPin.trim();
         if (!cleanNew) {
-          if (errEl) errEl.textContent = 'nový PIN nesmí být prázdný';
+          if (errEl) errEl.textContent = 'nový PIN nesmí být prázdný!';
           return;
         }
         const res2 = await fetch('/api/pin', {
@@ -1265,12 +1268,12 @@ function formatInlineMarkdown(text) {
         if (!handleAuth(res2)) return;
         const data2 = await res2.json().catch(() => ({}));
         if (!res2.ok) {
-          if (errEl) errEl.textContent = data2.error || 'změna PINu se nepodařila';
+          if (errEl) errEl.textContent = data2.error || 'změna PINu se nezdařila!';
           return;
         }
         savePinLocal(cleanNew);
         syncPinInputs(cleanNew, '');
-        alert('Nový PIN pro username "' + username + '" je uložen!');
+        alert('Nový PIN pro username "' + username + '" byl uložen.');
       }
     }
 
@@ -1304,7 +1307,7 @@ function formatInlineMarkdown(text) {
         return;
       }
 
-      if (!confirm('Opravdu založit tuto anketu? Po vytvoření ji už nepůjde upravit.')) {
+      if (!confirm('Opravdu mám založit tuto anketu?')) {
         return;
       }
 
@@ -1347,7 +1350,7 @@ function formatInlineMarkdown(text) {
       card.classList.add('vote-flash');
       window.setTimeout(() => {
         card.classList.remove('vote-flash');
-      }, 950);
+      }, 1000);
     }
 
     async function vote(pollId, optionId) {
@@ -1374,7 +1377,7 @@ function formatInlineMarkdown(text) {
       if (!handleAuth(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = data.error || 'hlas se nepodařilo uložit';
+        errEl.textContent = data.error || 'Hlas se nepodařilo uložit!';
         return;
       }
       pendingFlashPollId = pollId;
@@ -1526,7 +1529,6 @@ function formatInlineMarkdown(text) {
         : null;
       const activeInputId = currentInput ? currentInput.id : null;
       const caretPos = currentInput ? currentInput.selectionStart : null;
-
       const savedUser = getSavedUsername().toLowerCase();
       const root = document.getElementById('polls');
       const totalPolls = polls.length;
@@ -1570,9 +1572,9 @@ function formatInlineMarkdown(text) {
         return '<div class="card poll-card' + (isLatestVote ? ' is-latest-vote' : '') + '" data-poll-id="' + p.id + '">' +
           latestBadgeHtml + '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="user-row">' +
-            '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Tvoje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
+            '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Moje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
             '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +
-            '<button type="button" class="pin-save-btn noselect notap" title="Uložit / změnit PIN" aria-label="Uložit PIN" onclick="savePin(\'' + p.id + '\')">💾</button>' +
+            '<button type="button" class="pin-save-btn noselect notap" title="uložit / změnit PIN" aria-label="uložit PIN" onclick="savePin(\'' + p.id + '\')">💾</button>' +
           '</div>' +
           opts +
           '<div id="status-' + p.id + '">' + statusHtml + '</div>' +

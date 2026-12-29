@@ -2,6 +2,10 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
+## [2026-12-28]
+
+- Minor tweaks to the code and UI to improve the user experience (eg. Netflix and Google CDN detection for URLs).
+
 ## [2026-12-27]
 
 - Added context-aware icons to external links with a dedicated `.q-link-icon` span (`aria-hidden="true"`).
