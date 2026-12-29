@@ -42,6 +42,7 @@ type Poll struct {
 	Options   []Option    `json:"options"`
 	Voters    []VoteEntry `json:"voters"`
 	CreatedAt time.Time   `json:"created_at"`
+	CreatedBy string      `json:"created_by,omitempty"`
 }
 
 type Option struct {
@@ -335,7 +336,6 @@ func main() {
 	dataFile := envOr("DATA_FILE", DATA_FILE)
 	secretFile := envOr("SECRET_FILE", SECRET_FILE)
 	trustedProxies := envOr("TRUSTED_PROXIES", "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
-
 	devMode := envOr("DEV_MODE", "") == "1" || envOr("DEV_MODE", "") == "true"
 	secret := envOr("HMCG_SECRET", "")
 
@@ -450,7 +450,7 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 	})
 
-	// endpoint /api/polls
+	// endpoint /api/polls - get:GET, post:CREATE,
 	mux.HandleFunc("/api/polls", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -495,12 +495,18 @@ func main() {
 				return
 			}
 
+			createdBy := ""
+			if actor != "" && actor != "-" {
+				createdBy = actor
+			}
+
 			poll := Poll{
 				ID:        randID(6),
 				Question:  q,
 				Options:   opts,
 				Voters:    []VoteEntry{},
 				CreatedAt: time.Now().UTC(),
+				CreatedBy: createdBy,
 			}
 
 			store.mu.Lock()
@@ -520,7 +526,7 @@ func main() {
 		}
 	})
 
-	// endpoint /api/polls/
+	// endpoint /api/polls/ - delete:DELETE, post:vote
 	mux.HandleFunc("/api/polls/", func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/api/polls/")
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
@@ -533,6 +539,7 @@ func main() {
 		// DELETE /api/polls/{id}
 		if len(parts) == 1 && r.Method == http.MethodDelete {
 			actor := emailFromCtx(r)
+			isEdit := r.URL.Query().Get("edit") == "1"
 
 			store.mu.Lock()
 			idx := -1
@@ -548,6 +555,29 @@ func main() {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "anketa nenalezena"})
 				return
 			}
+
+			target := store.Polls[idx]
+			if isEdit {
+				if actor == "-" || target.CreatedBy == "" || !strings.EqualFold(target.CreatedBy, actor) {
+					store.mu.Unlock()
+					store.appendLog(r, http.StatusForbidden, actor, fmt.Sprintf("edit_poll:id=%s:not_author", pollID))
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "Upravit anketu může jen její autor!"})
+					return
+				}
+				if len(target.Voters) > 0 {
+					store.mu.Unlock()
+					store.appendLog(r, http.StatusConflict, actor, fmt.Sprintf("edit_poll:id=%s:has_votes", pollID))
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Anketa už má hlasy, nelze ji upravit!"})
+					return
+				}
+				if time.Since(target.CreatedAt) > 5*time.Minute {
+					store.mu.Unlock()
+					store.appendLog(r, http.StatusConflict, actor, fmt.Sprintf("edit_poll:id=%s:expired", pollID))
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Okno pro úpravu již vypršelo!"})
+					return
+				}
+			}
+
 			store.Polls = append(store.Polls[:idx], store.Polls[idx+1:]...)
 			err := store.saveLocked()
 			store.mu.Unlock()
@@ -556,7 +586,11 @@ func main() {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "nepodařilo se uložit JSON"})
 				return
 			}
-			store.appendLog(r, http.StatusOK, actor, fmt.Sprintf("delete_poll:id=%s", pollID))
+			action := "delete_poll"
+			if isEdit {
+				action = "edit_poll"
+			}
+			store.appendLog(r, http.StatusOK, actor, fmt.Sprintf("%s:id=%s", action, pollID))
 			writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 			return
 		}
@@ -782,6 +816,9 @@ button.danger:hover{background:#991b1b;border-color:#ef4444;color:#fff}
 textarea.question-input{width:100%;min-height:2.6rem;max-height:14rem;padding:.55rem .75rem;border-radius:7px;border:1px solid #3c404a;background:#23252b;color:#fff;font:inherit;line-height:1.4;resize:none;overflow-y:hidden;box-sizing:border-box}
 textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0 2px rgba(59,130,246,.18)}
 .q-link-icon{font-size:1.2rem;display:inline-block;margin-top:5px;margin-left:.28rem;margin-right:.28rem;font-style:normal;text-decoration:none;line-height:1.4rem;position:relative;top:-3px}
+.head-actions{display:flex;gap:.4rem;flex:0 0 auto}
+button.warn{background:rgba(180,110,10,.22);border-color:rgba(245,158,11,.55);color:#fde68a}
+button.warn:hover{background:#b45309;border-color:#fbbf24;color:#fff}
   </style>
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="address=no">
@@ -849,6 +886,7 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
     const USER_KEY = 'ankety_username';
     const PIN_KEY = 'ankety_pin';
     const MAX_QUESTION_HEIGHT_PX = 224; // ~14rem
+    const EDIT_WINDOW_MS = 5 * 60 * 1000;
     const EMOJI_PREVIEW_LIMIT = 10; // limit ikon zobrazených před rozbalením
     const EMOJIS = [
       '👍', '👎', '✅', '❌', '❓', '💡', '🔥', '❤️', '🤝', '🆓',
@@ -870,6 +908,61 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
     const reloadBannerBtn = document.getElementById('reloadBannerBtn');
     const scrollTopBtn = document.getElementById('scrollTopBtn');
     const toggleCreateBtn = document.getElementById('toggleCreateBtn');
+    const currentUserEmail = (document.querySelector('.user-email')?.textContent || '').trim().toLowerCase();
+
+    function canEditPoll(p) {
+      const voters = p.voters || [];
+      if (voters.length > 0) return false;
+      if (!currentUserEmail || !p.created_by) return false;
+      if (String(p.created_by).trim().toLowerCase() !== currentUserEmail) return false;
+      const createdMs = Date.parse(p.created_at || '');
+      if (Number.isNaN(createdMs)) return false;
+      return (Date.now() - createdMs) <= EDIT_WINDOW_MS;
+    }
+
+    function stripAuthorPrefix(question, author) {
+      const q = String(question || '').trim();
+      const u = String(author || '').trim();
+      if (!u) return q;
+      const prefix = u + ': ';
+      return q.toLowerCase().startsWith(prefix.toLowerCase()) ? q.slice(prefix.length) : q;
+    }
+
+    async function editPoll(pollId) {
+      const p = lastPolls.find(item => item.id === pollId);
+      if (!p || !canEditPoll(p)) return;
+      if (!confirm('Smazat tuto anketu a načíst její text do formuláře pro úpravu?')) return;
+
+      const res = await fetch('/api/polls/' + encodeURIComponent(pollId) + '?edit=1', { method: 'DELETE' });
+      if (!handleAuth(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || 'Anketu se nepodařilo otevřít k úpravě.');
+        await loadPolls();
+        return;
+      }
+
+      const authorGuess = (p.question || '').includes(':') ? p.question.split(':', 1)[0] : getSavedUsername();
+      questionInput.value = stripAuthorPrefix(p.question, authorGuess);
+
+      const texts = (p.options || []).map(o => o.text || '');
+      optionsList.innerHTML = '';
+      (texts.length >= 2 ? texts : ['', '']).slice(0, 10).forEach((txt, i) => {
+        const div = document.createElement('div');
+        div.className = 'row';
+        const req = i < 2 ? ' required' : '';
+        const rm = i >= 2 ? '<button type="button" class="ghost">×</button>' : '';
+        div.innerHTML = '<input placeholder="Odpověď ' + (i + 1) + '"' + req + ' value="' + esc(txt) + '">' + rm;
+        const btn = div.querySelector('button');
+        if (btn) btn.onclick = () => { div.remove(); updateAddBtn(); };
+        optionsList.appendChild(div);
+      });
+      updateAddBtn();
+      setCreateFormOpen(true);
+      autoResizeTextarea(questionInput);
+      questionInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      await loadPolls();
+    }
 
     function sanitizeUsername(val) {
       return [...(val || '').replace(/\s+/g, '').trim()].slice(0, 12).join('');
@@ -1294,6 +1387,11 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
       div.querySelector('button').onclick = () => { div.remove(); updateAddBtn(); };
       optionsList.appendChild(div);
       updateAddBtn();
+      const inp = div.querySelector('input');
+      if (inp) {
+        inp.focus();
+        lastTargetInput = inp;
+      }
     };
 
     createForm.onsubmit = async (e) => {
@@ -1568,9 +1666,12 @@ textarea.question-input:focus{outline:none;border-color:#7aa7d9;box-shadow:0 0 0
         const latestBadgeHtml = isLatestVote
           ? '<div class="latest-vote-row"><span class="latest-vote-badge noselect" title="v této anketě se hlasovalo naposledy"><span class="latest-vote-dot"></span>poslední hlasování</span></div>'
           : '';
+        const editBtnHtml = canEditPoll(p)
+          ? '<button type="button" title="Anketu lze editovat max. 5 minut od vytvoření, pokud se v ní nehlasovalo." class="warn" onclick="editPoll(\'' + p.id + '\')">Edit</button>'
+          : '';
 
         return '<div class="card poll-card' + (isLatestVote ? ' is-latest-vote' : '') + '" data-poll-id="' + p.id + '">' +
-          latestBadgeHtml + '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div><button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
+          latestBadgeHtml + '<div class="head noselect"><div class="title-wrap"><span class="poll-index"><span class="poll-index-num">' + badgeNum + '</span>/' + totalPolls + '</span><span class="question">' + formatRichText(p.question) + '</span></div>' + editBtnHtml + '<button class="danger" onclick="delPoll(\'' + p.id + '\')">Smazat</button></div>' +
           '<div class="user-row">' +
             '<input id="user-' + p.id + '" class="user-input" maxlength="12" placeholder="Moje přezdívka (max. 12 znaků)" value="' + esc(getSavedUsername()) + '" oninput="onUserInput(this)">' +
             '<input id="pin-' + p.id + '" type="password" class="pin-input" maxlength="30" placeholder="PIN" value="' + esc(getSavedPin()) + '" oninput="onPinInput(this)">' +

@@ -2,9 +2,12 @@
 
 *All notable changes to this project are documented in this file by Google Gemini.*
 
-## [2026-12-28]
+## [2026-12-29]
 
-- Minor tweaks to the code and UI to improve the user experience (eg. Netflix and Google CDN detection for URLs).
+- Added a 5-minute `Edit` window for poll authors (email from the auth cookie) on polls with zero votes, deleting and prefilling the creation form after confirmation with server-side enforcement.
+- Added image/CDN detection for Google (`gstatic.com`) and Netflix (`nflxso.net`) URLs.
+- Focused newly added option inputs automatically (and updated the emoji insert target).
+- Minor UI and code tweaks to improve the user experience.
 
 ## [2026-12-27]
 
